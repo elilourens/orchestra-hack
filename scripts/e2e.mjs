@@ -152,7 +152,7 @@ async function fireUntil(port, shooter, victimId, label, stopWhen, maxShots = 60
   const reasons = {};
   while (shots < maxShots) {
     if (await stopWhen()) break;
-    await pw(shooter.page, '(pw, a) => pw.aimAt(a, "body")', victimId);
+    await pw(shooter.page, '(pw, a) => pw.aimAt(a.id, a.zone)', { id: victimId, zone: shots % 4 === 3 ? 'head' : 'body' });
     const r = await pw(shooter.page, 'pw => pw.fire()');
     shots++;
     if (r && r.ok) accepted++;
@@ -223,6 +223,8 @@ async function runMap(port, base, mapId, index) {
   const sdA = Math.hypot(srvA1.x - srvA0.x, srvA1.z - srvA0.z);
   const sdB = Math.hypot(srvB1.x - srvB0.x, srvB1.z - srvB0.z);
   assert(sdA > 0.3 && sdB > 0.3, `server poses moved (A ${sdA.toFixed(2)} m, B ${sdB.toFixed(2)} m)`);
+  await Promise.all([holdKey(A, 'KeyW', 700), holdKey(B, 'KeyD', 700)]);
+  await sleep(900);
   step(`${tag}: movement on both clients and server`, { clientA: +dA.toFixed(2), clientB: +dB.toFixed(2), bSeenByA: +dBonA.toFixed(2), serverA: +sdA.toFixed(2), serverB: +sdB.toFixed(2) });
 
   const logBefore = (await hitLog(port)).length;
@@ -232,6 +234,12 @@ async function runMap(port, base, mapId, index) {
   }, 25);
   const rowsAfterHit = await hitLog(port);
   const hitRow = rowsAfterHit.slice(logBefore).find(r => hex(r.attacker) === hex(sa.id) && hex(r.victim) === hex(sb.id));
+  if (!hitRow) {
+    const pa = await poseRow(port, sa.id);
+    const pb = await poseRow(port, sb.id);
+    const st = await state(A);
+    log(`diagnostics: server A ${JSON.stringify([pa.x, pa.y, pa.z])} B ${JSON.stringify([pb.x, pb.y, pb.z])} client A yaw ${st.yaw} pitch ${st.pitch} lastFire ${JSON.stringify(st.lastFire)}`);
+  }
   assert(hitRow, `server hit_log has A->B hit (${JSON.stringify(firstHit)})`);
   const bAfterHit = await playerRow(port, sb.id);
   assert(Number(bAfterHit.hp) < 100 || bAfterHit.alive === false, 'B lost HP on the server');
