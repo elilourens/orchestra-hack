@@ -7,7 +7,7 @@ export interface StarterWeapon {
   stats: WeaponStats;
 }
 
-const STARTER_RAW: { key: string; muzzle: [number, number, number]; raw: Record<string, unknown> }[] = [
+export const STARTER_RAW: { key: string; muzzle: [number, number, number]; raw: Record<string, unknown> }[] = [
   {
     key: 'croc',
     muzzle: [0, 0.06, -0.38],

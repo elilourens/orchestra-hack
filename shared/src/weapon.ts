@@ -1,3 +1,6 @@
+import { BALANCE_TABLE, archetypeOf, type Archetype } from './balance/table.ts';
+import { fitEnvelope } from './balance/fit.ts';
+
 export const WEAPON_CLASSES = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'launcher'] as const;
 export type WeaponClass = (typeof WEAPON_CLASSES)[number];
 export const FIRE_MODES = ['hitscan', 'projectile'] as const;
@@ -27,7 +30,6 @@ export type NumericStat = Exclude<keyof WeaponStats, 'name' | 'weaponClass' | 'f
 export type Range = readonly [number, number];
 export type StatBounds = Record<NumericStat, Range>;
 
-export const DPS_CAP = 60;
 export const MAX_SHOT_DAMAGE = 95;
 export const MAX_NAME = 32;
 
@@ -54,8 +56,12 @@ interface ClassSpec {
   dpsCap: number;
 }
 
-function spec(defaults: Omit<WeaponStats, 'name'>, bounds: Partial<StatBounds>, modes: readonly FireMode[], dpsCap = DPS_CAP): ClassSpec {
-  return { defaults: { name: defaults.weaponClass, ...defaults }, bounds, modes, dpsCap };
+function classDpsCap(cls: WeaponClass): number {
+  return Math.max(...Object.values(BALANCE_TABLE).filter(r => r.classes.includes(cls)).map(r => r.envelope.dpsCap));
+}
+
+function spec(defaults: Omit<WeaponStats, 'name'>, bounds: Partial<StatBounds>, modes: readonly FireMode[]): ClassSpec {
+  return { defaults: { name: defaults.weaponClass, ...defaults }, bounds, modes, dpsCap: classDpsCap(defaults.weaponClass) };
 }
 
 export const CLASS_SPECS: Record<WeaponClass, ClassSpec> = {
@@ -78,7 +84,6 @@ export const CLASS_SPECS: Record<WeaponClass, ClassSpec> = {
     { weaponClass: 'shotgun', fireMode: 'hitscan', auto: false, damage: 11, pellets: 8, headMult: 1.25, rpm: 70, magSize: 6, reloadMs: 2600, range: 30, falloffStart: 7, falloffMin: 0.3, spreadDeg: 6, projectileSpeed: 0, splashRadius: 0, moveMult: 1 },
     { damage: [5, 14], pellets: [4, 12], rpm: [40, 180], magSize: [2, 10], reloadMs: [1800, 3600], range: [15, 40], spreadDeg: [3, 12], headMult: [1, 1.5], moveMult: [0.9, 1.05] },
     ['hitscan'],
-    72,
   ),
   sniper: spec(
     { weaponClass: 'sniper', fireMode: 'hitscan', auto: false, damage: 85, pellets: 1, headMult: 2.5, rpm: 40, magSize: 5, reloadMs: 3000, range: 220, falloffStart: 150, falloffMin: 0.9, spreadDeg: 0.1, projectileSpeed: 0, splashRadius: 0, moveMult: 0.88 },
@@ -89,7 +94,6 @@ export const CLASS_SPECS: Record<WeaponClass, ClassSpec> = {
     { weaponClass: 'launcher', fireMode: 'projectile', auto: false, damage: 70, pellets: 1, headMult: 1, rpm: 50, magSize: 4, reloadMs: 3000, range: 90, falloffStart: 90, falloffMin: 1, spreadDeg: 0.5, projectileSpeed: 34, splashRadius: 3, moveMult: 0.85 },
     { damage: [40, 90], pellets: [1, 1], rpm: [30, 75], magSize: [1, 8], reloadMs: [2200, 4000], range: [40, 120], projectileSpeed: [18, 60], splashRadius: [1.5, 4], headMult: [1, 1], moveMult: [0.8, 0.92], spreadDeg: [0, 2] },
     ['projectile'],
-    55,
   ),
 };
 
@@ -105,9 +109,9 @@ function clampNum(v: number, r: Range): number {
   return Math.min(r[1], Math.max(r[0], v));
 }
 
-function boundsFor(cls: WeaponClass, key: NumericStat): Range {
+export function boundsFor(cls: WeaponClass, key: NumericStat, arch?: Archetype): Range {
   const g = GLOBAL_BOUNDS[key];
-  const c = CLASS_SPECS[cls].bounds[key];
+  const c = (arch ? BALANCE_TABLE[arch].bounds[key] : undefined) ?? CLASS_SPECS[cls].bounds[key];
   if (!c) return g;
   return [Math.max(g[0], c[0]), Math.min(g[1], c[1])];
 }
@@ -130,17 +134,17 @@ function pickClass(v: unknown): WeaponClass {
 }
 
 function round(v: number, step: number): number {
-  return Math.round(v / step) * step;
+  return Math.round(Math.round(v / step) * step * 1e6) / 1e6;
 }
 
-export function sustainedDps(w: Pick<WeaponStats, 'damage' | 'pellets' | 'rpm' | 'magSize' | 'reloadMs'>): number {
-  const shotDamage = w.damage * w.pellets;
-  const cycleShots = w.magSize;
-  const fireTime = (cycleShots * 60) / w.rpm;
-  const cycleTime = fireTime + w.reloadMs / 1000;
-  const burstDps = (shotDamage * w.rpm) / 60;
-  const sustained = (shotDamage * cycleShots) / cycleTime;
-  return Math.max(sustained, burstDps * 0.85);
+function finish(out: WeaponStats): void {
+  out.damage = Math.max(0.5, Math.floor(out.damage * 2 + 1e-6) / 2);
+  out.headMult = round(out.headMult, 0.05);
+  out.falloffMin = round(out.falloffMin, 0.01);
+  out.spreadDeg = round(out.spreadDeg, 0.05);
+  out.moveMult = round(out.moveMult, 0.01);
+  out.range = Math.round(out.range);
+  out.falloffStart = Math.round(Math.min(out.falloffStart, out.range));
 }
 
 function clampOnce(raw: unknown): WeaponStats {
@@ -153,11 +157,15 @@ function clampOnce(raw: unknown): WeaponStats {
   const mode = src.fireMode;
   out.fireMode = typeof mode === 'string' && (cs.modes as readonly string[]).includes(mode) ? (mode as FireMode) : (cs.modes[0] ?? 'hitscan');
   out.auto = typeof src.auto === 'boolean' ? src.auto : d.auto;
-  if (weaponClass === 'sniper' || weaponClass === 'launcher') out.auto = false;
+  const arch = archetypeOf(out);
+  const trigger = BALANCE_TABLE[arch].trigger;
+  if (weaponClass === 'sniper' || weaponClass === 'launcher' || trigger === 'semi') out.auto = false;
+  if (trigger === 'auto') out.auto = true;
+  const bounds = (key: NumericStat) => boundsFor(weaponClass, key, arch);
   for (const key of NUMERIC_KEYS) {
     const v = src[key];
     const n = typeof v === 'number' && Number.isFinite(v) ? v : d[key];
-    out[key] = clampNum(n, boundsFor(weaponClass, key));
+    out[key] = clampNum(n, bounds(key));
   }
   out.pellets = Math.round(out.pellets);
   out.magSize = Math.round(out.magSize);
@@ -167,32 +175,18 @@ function clampOnce(raw: unknown): WeaponStats {
     out.projectileSpeed = 0;
     out.splashRadius = 0;
   } else if (out.projectileSpeed <= 0) {
-    out.projectileSpeed = Math.max(boundsFor(weaponClass, 'projectileSpeed')[0], 30);
+    out.projectileSpeed = Math.max(bounds('projectileSpeed')[0], 30);
   }
   if (out.damage * out.pellets > MAX_SHOT_DAMAGE) out.damage = MAX_SHOT_DAMAGE / out.pellets;
-  out.falloffStart = Math.min(out.falloffStart, out.range);
-  const dps = sustainedDps(out);
-  if (dps > cs.dpsCap) {
-    const scale = cs.dpsCap / dps;
-    const rpmMin = boundsFor(weaponClass, 'rpm')[0];
-    const nextRpm = Math.max(rpmMin, Math.floor(out.rpm * scale));
-    out.rpm = nextRpm;
-    const again = sustainedDps(out);
-    if (again > cs.dpsCap) out.damage = out.damage * (cs.dpsCap / again);
-  }
-  out.damage = Math.max(0.5, Math.floor(out.damage * 2) / 2);
-  out.headMult = round(out.headMult, 0.05);
-  out.falloffMin = round(out.falloffMin, 0.01);
-  out.spreadDeg = round(out.spreadDeg, 0.05);
-  out.moveMult = round(out.moveMult, 0.01);
-  out.range = Math.round(out.range);
-  out.falloffStart = Math.round(out.falloffStart);
-  return out;
+  finish(out);
+  const fitted = fitEnvelope(out, bounds, MAX_SHOT_DAMAGE);
+  finish(fitted);
+  return fitted;
 }
 
 export function clampWeapon(raw: unknown): WeaponStats {
   let cur = clampOnce(raw);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 8; i++) {
     const next = clampOnce(cur);
     if (weaponsEqual(next, cur)) return next;
     cur = next;

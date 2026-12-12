@@ -236,6 +236,10 @@ export function dirToYawPitch(d: V3): { yaw: number; pitch: number } {
 export function spreadDirection(base: V3, spreadDeg: number, seed: number, index: number, out: V3): V3 {
   const r1 = hash01(seed * 7.31 + index * 13.7);
   const r2 = hash01(seed * 3.17 + index * 29.3 + 0.5);
+  return spreadDirectionAt(base, spreadDeg, r1, r2, out);
+}
+
+export function spreadDirectionAt(base: V3, spreadDeg: number, r1: number, r2: number, out: V3): V3 {
   const ang = r1 * Math.PI * 2;
   const rad = Math.sqrt(r2) * Math.tan((spreadDeg * Math.PI) / 180);
   let ux = 0;

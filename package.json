@@ -11,6 +11,8 @@
     "e2e": "node scripts/e2e.mjs",
     "e2e:phase2": "node scripts/e2e-phase2.mjs",
     "e2e:ui": "node scripts/e2e-ui.mjs",
+    "e2e:range": "node scripts/e2e-range.mjs",
+    "balance:sim": "node scripts/balance-sim.mjs",
     "check": "pnpm guard && pnpm sync && pnpm typecheck && pnpm lint && pnpm test",
     "guard": "node scripts/guard.mjs",
     "sync": "node scripts/sync-maps.mjs",

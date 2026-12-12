@@ -1,4 +1,4 @@
-import { CLASS_SPECS, GLOBAL_BOUNDS, MAX_HP, MAX_SHOT_DAMAGE, presetWeapon, sustainedDps, type NumericStat, type WeaponClass, type WeaponStats } from '@oh/shared';
+import { CLASS_SPECS, GLOBAL_BOUNDS, MAX_HP, MAX_SHOT_DAMAGE, WEAPON_CLASSES, presetWeapon, sustainedDps, type NumericStat, type WeaponClass, type WeaponStats } from '@oh/shared';
 
 export type StatKey = 'ttk' | 'dps' | 'damage' | 'rpm' | 'range' | 'recoil' | 'ammo' | 'reload';
 
@@ -17,7 +17,7 @@ export interface StatRow {
 }
 
 export const TTK_TRACK: readonly [number, number] = [0, 4000];
-export const DPS_TRACK: readonly [number, number] = [0, 80];
+export const DPS_TRACK: readonly [number, number] = [0, Math.max(...WEAPON_CLASSES.map(c => CLASS_SPECS[c].dpsCap))];
 
 type Core = Pick<WeaponStats, 'damage' | 'pellets' | 'rpm' | 'magSize' | 'reloadMs'>;
 

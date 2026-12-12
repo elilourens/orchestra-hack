@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASS_SPECS, MAX_SHOT_DAMAGE, WEAPON_CLASSES, clampWeapon, presetWeapon, sustainedDps } from '../src/index.ts';
+import { MAX_SHOT_DAMAGE, WEAPON_CLASSES, clampWeapon, envelopeIssues, presetWeapon } from '../src/index.ts';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -17,14 +17,14 @@ describe('clampWeapon', () => {
     expect(w.damage).toBeGreaterThan(0);
   });
 
-  it('clamps absurd stats into class bounds and the DPS budget', () => {
+  it('clamps absurd stats into class bounds and the TTK envelope', () => {
     const w = clampWeapon({ weaponClass: 'smg', damage: 9999, rpm: 99999, magSize: 9999, reloadMs: 1, headMult: 50, name: 'x'.repeat(200) });
     expect(w.damage).toBeLessThanOrEqual(20);
     expect(w.rpm).toBeLessThanOrEqual(1100);
     expect(w.magSize).toBeLessThanOrEqual(60);
     expect(w.headMult).toBeLessThanOrEqual(2.5);
     expect(w.name.length).toBeLessThanOrEqual(32);
-    expect(sustainedDps(w)).toBeLessThanOrEqual(CLASS_SPECS.smg.dpsCap + 1e-6);
+    expect(envelopeIssues(w)).toEqual([]);
   });
 
   it('never allows a body shot above the one-shot cap', () => {
@@ -64,7 +64,7 @@ describe('clampWeapon', () => {
       const b = clampWeapon(a);
       expect(b).toEqual(a);
       expect(a.damage * a.pellets).toBeLessThanOrEqual(MAX_SHOT_DAMAGE);
-      expect(sustainedDps(a)).toBeLessThanOrEqual(CLASS_SPECS[a.weaponClass].dpsCap + 0.5);
+      expect(envelopeIssues(a)).toEqual([]);
       for (const v of Object.values(a)) if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
     }
   });

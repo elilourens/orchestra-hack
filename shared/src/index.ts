@@ -7,3 +7,4 @@ export * from './starters.ts';
 export * from './nav.ts';
 export * from './zombies.ts';
 export * from './movement.ts';
+export * from './balance/index.ts';
