@@ -56,7 +56,7 @@ Keys come only from `${PW_ENV_DIR:-~/.config/prompt-wars}/forge.env` (`KEY=value
 | `FORGE_BPY_SANDBOX` / `FORGE_BPY_WORKDIR` / `FORGE_BPY_KEEP` | `auto` / `$TMPDIR/forge-bpy` / `0` | namespace sandbox, job dirs, keep job dirs |
 | `FORGE_SPEND_CAP_USD` | unset | `bpy` refuses live jobs once the cost log reaches this |
 | `FORGE_IMG3D` | `off` | `fal` turns on `img3d-fal`; any other value keeps it off |
-| `FORGE_IMG3D_MODEL` | `rodin-fast` | alias (`trellis`, `trellis2`, `hunyuan`, `hunyuan-rapid`, `tripo`, `tripo-p1`) or a full fal endpoint id |
+| `FORGE_IMG3D_MODEL` | `rodin-fast` | falMesh aliases (`rodin-fast`, `hunyuan-pro`, `lowpoly`, `meshy`), legacy aliases (`trellis`, `trellis2`, `hunyuan`, `hunyuan-rapid`, `tripo`, `tripo-p1`) or a full fal endpoint id |
 | `FORGE_IMG3D_TRIS` | `8000` | decimation target, clamped to 5000..10000 |
 | `FORGE_IMG3D_TIMEOUT_MS` / `FORGE_IMG3D_POLL_MS` | `240000` / `2000` | fal queue timeout and poll interval |
 | `FORGE_IMG3D_RETRIES` | `1` | resubmits on retryable fal errors (0..3) |
@@ -98,7 +98,9 @@ Weapon GLB frame: metres, origin at the grip, forward is -Z (muzzle at negative 
 export interface WeaponGenerator {
   id: GeneratorId;
   concept: ConceptNeed;
-  status(env: ForgeEnv, mock: boolean): GeneratorStatus;
+  kinds?: readonly AssetKind[];
+  cacheVariant?(env: ForgeEnv, kind: AssetKind): string;
+  status(env: ForgeEnv, mock: boolean, kind?: AssetKind): GeneratorStatus;
   generate(prompt: string, ctx: GeneratorContext): Promise<GeneratedWeapon>;
 }
 
@@ -111,6 +113,8 @@ export interface GeneratorContext {
   signal: AbortSignal;
   concept: ConceptImage | null;
   costs: CostLog;
+  kind?: AssetKind;
+  stage?: (stage: ForgeStage, message: string, round?: number) => void;
 }
 
 export interface GeneratedWeapon {
@@ -122,6 +126,9 @@ export interface GeneratedWeapon {
   mode: 'live' | 'mock';
   costUsd: number;
   conceptUsed: boolean;
+  name?: string;
+  height?: number;
+  sockets?: Record<string, [number, number, number]>;
 }
 ```
 
@@ -129,7 +136,7 @@ export interface GeneratedWeapon {
 | --- | --- | --- | --- |
 | `kit` (default without Blender) | Anthropic Messages API picks and places catalogue parts (concept image sent as an image block when a real one exists) | deterministic template assembly | proxy geometry from manifest bboxes unless `KIT_DIR` has real GLBs; the fit check snaps floating parts to their parent and checks buried parts, grip and muzzle placement, bounds and scale, and the 10k tri budget; a failed live call falls back to the template with `mode: 'mock'` and the reason logged |
 | `bpy` (default with Blender) | Claude writes a Blender script, Blender bakes and exports, checks, judge, revise (below) | a starter-library GLB picked by keyword | weapons and characters |
-| `img3d-fal` | fal queue image-to-3D from a concept image, decimated to 5k..10k tris with flat colour-clustered materials | dense procedural mesh run through the same normalize and decimate path | off unless `FORGE_IMG3D=fal`; needs a concept image |
+| `img3d-fal` | default model `rodin-fast` (fal Hyper3D Rodin Gen-2.5 fast, the fal3d bake-off winner) through `src/img3d/falMesh.ts`: upload, queue, download, `makeGameReady` (orient, scale, simplify to about 8k tris keeping the baked texture, 1024 px JPEG), then the forge frame, checks and meshopt. `hunyuan-pro`, `lowpoly`, `meshy` use the same module; the older aliases (`trellis`, `trellis2`, `hunyuan`, `tripo`, ...) use the queue client in `src/img3d/fal.ts` with colour-clustered materials | dense procedural mesh run through the normalize and decimate path | off unless `FORGE_IMG3D=fal`; needs a concept image; weapons only |
 | `primitives` | none | procedural primitives from prompt keywords | always available; the final fallback |
 
 ## Mocked or off by default

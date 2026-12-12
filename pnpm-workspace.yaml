@@ -5,6 +5,7 @@ packages:
   - client
 allowBuilds:
   esbuild: true
+  sharp: false
 minimumReleaseAgeExclude:
   - eslint-scope@9.1.3
   - eslint@10.17.0

@@ -1,0 +1,45 @@
+{
+  "slug": "fal-wasteland-scavenger",
+  "kind": "character",
+  "name": "Ashland Scavenger",
+  "prompt": "a rusty post-apocalyptic wasteland scavenger in a hood and gas mask",
+  "generator": "img3d-fal",
+  "model": "fal-ai/hyper3d/rodin/v2.5/fast",
+  "credit": "Generated with fal.ai Hyper3D Rodin Gen-2.5 fast from a project concept image in the fal3d bake-off, post-processed in Node (falMesh makeGameReady). Static A-pose mesh. Used under the provider's output terms; no other third-party assets.",
+  "keywords": [
+    "scavenger",
+    "wasteland",
+    "gas",
+    "mask",
+    "hood",
+    "rusty"
+  ],
+  "tris": 7798,
+  "bytes": 275084,
+  "size": [
+    1.4117,
+    1.77,
+    0.4911
+  ],
+  "attach": {
+    "grip": [
+      -0.6558,
+      0.885,
+      0
+    ],
+    "muzzle": [
+      0,
+      1.65,
+      0
+    ]
+  },
+  "height": 1.77,
+  "hitbox": {
+    "shape": "capsule+sphere",
+    "radius": 0.34,
+    "height": 1.8,
+    "headRadius": 0.17,
+    "headCenterY": 1.6
+  },
+  "sockets": {}
+}

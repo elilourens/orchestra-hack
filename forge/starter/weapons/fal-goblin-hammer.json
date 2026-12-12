@@ -1,0 +1,55 @@
+{
+  "slug": "fal-goblin-hammer",
+  "kind": "weapon",
+  "name": "Bonecrag Maul",
+  "prompt": "a medieval goblin war hammer made of scrap metal and bone",
+  "generator": "img3d-fal",
+  "model": "fal-ai/hyper3d/rodin/v2.5/fast",
+  "credit": "Generated with fal.ai Hyper3D Rodin Gen-2.5 fast from a project concept image in the fal3d bake-off, baked to one 1024 px atlas in Blender. Used under the provider's output terms; no other third-party assets.",
+  "keywords": [
+    "hammer",
+    "goblin",
+    "maul",
+    "bone",
+    "scrap",
+    "melee"
+  ],
+  "tris": 7932,
+  "bytes": 223624,
+  "size": [
+    0.2731,
+    0.6763,
+    1
+  ],
+  "attach": {
+    "grip": [
+      0,
+      0,
+      0
+    ],
+    "muzzle": [
+      -0.0012,
+      0.0203,
+      -0.85
+    ]
+  },
+  "stats": {
+    "name": "Bonecrag Maul",
+    "weaponClass": "shotgun",
+    "fireMode": "hitscan",
+    "auto": false,
+    "damage": 11.5,
+    "pellets": 8,
+    "headMult": 1.25,
+    "rpm": 53,
+    "magSize": 7,
+    "reloadMs": 2602,
+    "range": 31,
+    "falloffStart": 7,
+    "falloffMin": 0.3,
+    "spreadDeg": 6.7,
+    "projectileSpeed": 0,
+    "splashRadius": 0,
+    "moveMult": 1
+  }
+}

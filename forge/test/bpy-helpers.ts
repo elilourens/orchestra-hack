@@ -57,7 +57,7 @@ export async function fakeTexturedGlb(o: FakeMeshOptions): Promise<Uint8Array> {
   const per = Math.ceil(idx.length / 3 / nMat) * 3;
   const posAcc = doc.createAccessor().setType('VEC3').setArray(new Float32Array(pos)).setBuffer(buf);
   const uvAcc = doc.createAccessor().setType('VEC2').setArray(new Float32Array(uv)).setBuffer(buf);
-  const rgb = new Uint8Array(4 * 4 * 3).fill(180);
+  const rgb = Uint8Array.from({ length: 4 * 4 * 3 }, (_, i) => (i * 37) % 256);
   const tex = o.texture === false ? null : doc.createTexture('t').setMimeType('image/png').setImage(encodePng(4, 4, rgb));
   for (let m = 0; m < nMat; m++) {
     const part = idx.slice(m * per, (m + 1) * per);

@@ -1,0 +1,55 @@
+{
+  "slug": "fal-croc-revolver",
+  "kind": "weapon",
+  "name": "Gatorjaw Six",
+  "prompt": "a steampunk crocodile revolver that spits brass teeth",
+  "generator": "img3d-fal",
+  "model": "fal-ai/hyper3d/rodin/v2.5/fast",
+  "credit": "Generated with fal.ai Hyper3D Rodin Gen-2.5 fast (multi-view) from a project concept image in the fal3d bake-off, baked to one 1024 px atlas in Blender. Used under the provider's output terms; no other third-party assets.",
+  "keywords": [
+    "crocodile",
+    "croc",
+    "revolver",
+    "steampunk",
+    "brass",
+    "gator"
+  ],
+  "tris": 7678,
+  "bytes": 314788,
+  "size": [
+    0.1388,
+    0.2783,
+    0.5
+  ],
+  "attach": {
+    "grip": [
+      0,
+      0,
+      0
+    ],
+    "muzzle": [
+      0.001,
+      0.0004,
+      -0.3458
+    ]
+  },
+  "stats": {
+    "name": "Gatorjaw Six",
+    "weaponClass": "pistol",
+    "fireMode": "hitscan",
+    "auto": false,
+    "damage": 21.5,
+    "pellets": 1,
+    "headMult": 2,
+    "rpm": 193,
+    "magSize": 12,
+    "reloadMs": 1201,
+    "range": 62,
+    "falloffStart": 20,
+    "falloffMin": 0.6,
+    "spreadDeg": 0.9500000000000001,
+    "projectileSpeed": 0,
+    "splashRadius": 0,
+    "moveMult": 1.1
+  }
+}

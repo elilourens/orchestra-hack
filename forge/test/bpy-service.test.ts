@@ -10,6 +10,7 @@ import { kitGenerator } from '../src/kit/index.ts';
 import { img3dGenerator } from '../src/generators/img3d.ts';
 import { JsonlCostLog, MemoryCostLog, loggedSpend } from '../src/costlog.ts';
 import { cacheKey } from '../src/cache.ts';
+import { fallbackChain } from '../src/select.ts';
 import type { WeaponGenerator } from '../src/types.ts';
 import { FakeBlender, FakeLlm, scriptReply } from './bpy-helpers.ts';
 import { parseGlb, tempDir, testEnv } from './helpers.ts';
@@ -66,6 +67,12 @@ describe('bpy as the default generator', () => {
     expect(r.requestedGenerator).toBe('bpy');
     expect(['kit', 'primitives']).toContain(r.generator);
     expect(r.fallbackFrom[0]).toBe('bpy');
+  });
+
+  it('puts bpy into the fallback chain only when Blender is found', () => {
+    expect(fallbackChain(testEnv())).toEqual(['kit', 'primitives']);
+    expect(fallbackChain(testEnv({ BLENDER_BIN: process.execPath }))).toEqual(['bpy', 'kit', 'primitives']);
+    expect(fallbackChain(testEnv({ FORGE_FALLBACK_CHAIN: 'bpy,primitives' }))).toEqual(['bpy', 'primitives']);
   });
 
   it('keys the cache by kind and generator variant', () => {

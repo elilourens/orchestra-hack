@@ -1,0 +1,55 @@
+{
+  "slug": "fal-frost-crossbow",
+  "kind": "weapon",
+  "name": "Rimewing Arbalest",
+  "prompt": "a frost wyvern crossbow with glowing ice crystal bolts",
+  "generator": "img3d-fal",
+  "model": "fal-ai/hyper3d/rodin/v2.5/fast",
+  "credit": "Generated with fal.ai Hyper3D Rodin Gen-2.5 fast from a project concept image in the fal3d bake-off, post-processed in Node (falMesh makeGameReady). Used under the provider's output terms; no other third-party assets.",
+  "keywords": [
+    "crossbow",
+    "frost",
+    "wyvern",
+    "ice",
+    "bolt",
+    "arbalest"
+  ],
+  "tris": 7762,
+  "bytes": 283988,
+  "size": [
+    0.806,
+    0.3397,
+    1.0052
+  ],
+  "attach": {
+    "grip": [
+      0,
+      0,
+      0
+    ],
+    "muzzle": [
+      -0.003,
+      -0.01,
+      -0.7603
+    ]
+  },
+  "stats": {
+    "name": "Rimewing Arbalest",
+    "weaponClass": "rifle",
+    "fireMode": "projectile",
+    "auto": false,
+    "damage": 22,
+    "pellets": 1,
+    "headMult": 1.8,
+    "rpm": 188,
+    "magSize": 29,
+    "reloadMs": 2193,
+    "range": 124,
+    "falloffStart": 35,
+    "falloffMin": 0.65,
+    "spreadDeg": 1.1500000000000001,
+    "projectileSpeed": 74.52347634360194,
+    "splashRadius": 0,
+    "moveMult": 1
+  }
+}
