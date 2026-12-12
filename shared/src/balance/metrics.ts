@@ -113,6 +113,15 @@ export function exactTtkAt(w: BalanceStats, dist: number, hp: number, aim: AimZo
   return ttkFor(w, exactShotDamage(w, dist, aim), dist, hp);
 }
 
+export function sustainedDps(w: Pick<WeaponStats, 'damage' | 'pellets' | 'rpm' | 'magSize' | 'reloadMs'>): number {
+  const shotDamage = w.damage * w.pellets;
+  const fireTime = (w.magSize * 60) / w.rpm;
+  const cycleTime = fireTime + w.reloadMs / 1000;
+  const burstDps = (shotDamage * w.rpm) / 60;
+  const sustained = (shotDamage * w.magSize) / cycleTime;
+  return Math.max(sustained, burstDps * 0.85);
+}
+
 export function burstDpsAt(w: BalanceStats, dist: number): number {
   return (expectedShotDamage(w, dist) * w.rpm) / 60;
 }

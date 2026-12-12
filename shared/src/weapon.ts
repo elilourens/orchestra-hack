@@ -53,10 +53,15 @@ interface ClassSpec {
   defaults: WeaponStats;
   bounds: Partial<StatBounds>;
   modes: readonly FireMode[];
+  dpsCap: number;
+}
+
+function classDpsCap(cls: WeaponClass): number {
+  return Math.max(...Object.values(BALANCE_TABLE).filter(r => r.classes.includes(cls)).map(r => r.envelope.dpsCap));
 }
 
 function spec(defaults: Omit<WeaponStats, 'name'>, bounds: Partial<StatBounds>, modes: readonly FireMode[]): ClassSpec {
-  return { defaults: { name: defaults.weaponClass, ...defaults }, bounds, modes };
+  return { defaults: { name: defaults.weaponClass, ...defaults }, bounds, modes, dpsCap: classDpsCap(defaults.weaponClass) };
 }
 
 export const CLASS_SPECS: Record<WeaponClass, ClassSpec> = {
@@ -130,16 +135,6 @@ function pickClass(v: unknown): WeaponClass {
 
 function round(v: number, step: number): number {
   return Math.round(Math.round(v / step) * step * 1e6) / 1e6;
-}
-
-export function sustainedDps(w: Pick<WeaponStats, 'damage' | 'pellets' | 'rpm' | 'magSize' | 'reloadMs'>): number {
-  const shotDamage = w.damage * w.pellets;
-  const cycleShots = w.magSize;
-  const fireTime = (cycleShots * 60) / w.rpm;
-  const cycleTime = fireTime + w.reloadMs / 1000;
-  const burstDps = (shotDamage * w.rpm) / 60;
-  const sustained = (shotDamage * cycleShots) / cycleTime;
-  return Math.max(sustained, burstDps * 0.85);
 }
 
 function finish(out: WeaponStats): void {

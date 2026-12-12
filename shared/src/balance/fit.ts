@@ -1,9 +1,9 @@
 import { MAX_HP } from '../constants.ts';
 import type { NumericStat, Range, WeaponStats } from '../weapon.ts';
-import { exactTtkAt, shotsToKill, exactShotDamage, sustainedDpsAt, ttkAt } from './metrics.ts';
+import { exactShotDamage, exactTtkAt, shotsToKill, sustainedDps, sustainedDpsAt, ttkAt } from './metrics.ts';
 import { BALANCE_TABLE, HEAD_SHOT_CAP, SIM_RANGES, TTK_FLOOR, archetypeOf, type Archetype } from './table.ts';
 
-export type IssueCode = 'one-shot-body' | 'one-shot-head' | 'too-fast' | 'dps' | 'ttk-floor' | 'head-ttk-floor' | 'too-slow' | 'too-slow-far';
+export type IssueCode = 'one-shot-body' | 'one-shot-head' | 'too-fast' | 'dps' | 'dps-cap' | 'ttk-floor' | 'head-ttk-floor' | 'too-slow' | 'too-slow-far';
 
 export interface EnvelopeIssue {
   code: IssueCode;
@@ -14,7 +14,7 @@ export interface EnvelopeIssue {
 
 export type BoundsFn = (key: NumericStat) => Range;
 
-const STRONG: ReadonlySet<IssueCode> = new Set(['one-shot-body', 'one-shot-head', 'too-fast', 'dps', 'ttk-floor', 'head-ttk-floor']);
+const STRONG: ReadonlySet<IssueCode> = new Set(['one-shot-body', 'one-shot-head', 'too-fast', 'dps', 'dps-cap', 'ttk-floor', 'head-ttk-floor']);
 const KMIN = 0.01;
 const KMAX = 100;
 const STEPS = 44;
@@ -31,6 +31,8 @@ export function envelopeIssues(w: WeaponStats, arch: Archetype = archetypeOf(w))
   if (ref > env.ttkMax) out.push({ code: 'too-slow', dist: env.refRange, value: ref, limit: env.ttkMax });
   const dps = sustainedDpsAt(w, env.refRange);
   if (dps > env.dpsMax) out.push({ code: 'dps', dist: env.refRange, value: dps, limit: env.dpsMax });
+  const legacy = sustainedDps(w);
+  if (legacy > env.dpsCap) out.push({ code: 'dps-cap', dist: 0, value: legacy, limit: env.dpsCap });
   for (const f of env.far) {
     const t = ttkAt(w, f.range);
     if (t > f.ttkMax) out.push({ code: 'too-slow-far', dist: f.range, value: t, limit: f.ttkMax });

@@ -24,6 +24,7 @@ export interface Envelope {
   ttkMax: number;
   far: readonly FarCheck[];
   dpsMax: number;
+  dpsCap: number;
   headOneShot: boolean;
 }
 
@@ -61,7 +62,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: false, damage: 26, pellets: 1, headMult: 2, rpm: 260, magSize: 12, reloadMs: 1300, range: 60, falloffStart: 20, falloffMin: 0.6, spreadDeg: 0.8, projectileSpeed: 0, splashRadius: 0, moveMult: 1.1 },
     bounds: {},
     handling: { sprintMult: 2, sprintAdd: 1.2, crouchMult: 0.7, airMult: 1.8, recoilPitch: 1.6, recoilYaw: 0.4, recovery: 9 },
-    envelope: { refRange: 10, ttkMin: 0.45, ttkMax: 1.3, far: [{ range: 25, ttkMax: 1.9 }], dpsMax: 120, headOneShot: false },
+    envelope: { refRange: 10, ttkMin: 0.45, ttkMax: 1.3, far: [{ range: 25, ttkMax: 1.9 }], dpsMax: 120, dpsCap: 200, headOneShot: false },
   },
   smg: {
     id: 'smg',
@@ -72,7 +73,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: true, damage: 13, pellets: 1, headMult: 1.5, rpm: 800, magSize: 32, reloadMs: 1900, range: 45, falloffStart: 12, falloffMin: 0.5, spreadDeg: 2.2, projectileSpeed: 0, splashRadius: 0, moveMult: 1.08 },
     bounds: {},
     handling: { sprintMult: 1.6, sprintAdd: 1, crouchMult: 0.75, airMult: 1.5, recoilPitch: 0.55, recoilYaw: 0.35, recovery: 10 },
-    envelope: { refRange: 10, ttkMin: 0.4, ttkMax: 1.05, far: [{ range: 25, ttkMax: 2.8 }], dpsMax: 150, headOneShot: false },
+    envelope: { refRange: 10, ttkMin: 0.4, ttkMax: 1.05, far: [{ range: 25, ttkMax: 2.8 }], dpsMax: 150, dpsCap: 300, headOneShot: false },
   },
   rifle: {
     id: 'rifle',
@@ -83,7 +84,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: true, damage: 21, pellets: 1, headMult: 1.8, rpm: 480, magSize: 30, reloadMs: 2100, range: 120, falloffStart: 35, falloffMin: 0.65, spreadDeg: 1, projectileSpeed: 0, splashRadius: 0, moveMult: 1 },
     bounds: {},
     handling: { sprintMult: 2.2, sprintAdd: 1.5, crouchMult: 0.65, airMult: 2, recoilPitch: 0.8, recoilYaw: 0.3, recovery: 8 },
-    envelope: { refRange: 10, ttkMin: 0.4, ttkMax: 1.05, far: [{ range: 25, ttkMax: 1.4 }, { range: 50, ttkMax: 2.4 }], dpsMax: 140, headOneShot: false },
+    envelope: { refRange: 10, ttkMin: 0.4, ttkMax: 1.05, far: [{ range: 25, ttkMax: 1.4 }, { range: 50, ttkMax: 2.4 }], dpsMax: 140, dpsCap: 300, headOneShot: false },
   },
   heavy: {
     id: 'heavy',
@@ -94,7 +95,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: true, damage: 12, pellets: 1, headMult: 1.4, rpm: 950, magSize: 100, reloadMs: 3600, range: 60, falloffStart: 15, falloffMin: 0.5, spreadDeg: 2.6, projectileSpeed: 0, splashRadius: 0, moveMult: 0.86 },
     bounds: { damage: [8, 22], rpm: [600, 1100], magSize: [60, 120], reloadMs: [2800, 4000], moveMult: [0.8, 0.92], spreadDeg: [1.5, 5], range: [35, 90], falloffMin: [0.4, 0.7], headMult: [1, 1.5] },
     handling: { sprintMult: 2.5, sprintAdd: 2, crouchMult: 0.6, airMult: 2.2, recoilPitch: 0.35, recoilYaw: 0.45, recovery: 6 },
-    envelope: { refRange: 10, ttkMin: 0.4, ttkMax: 1.15, far: [{ range: 25, ttkMax: 2.4 }], dpsMax: 150, headOneShot: false },
+    envelope: { refRange: 10, ttkMin: 0.4, ttkMax: 1.15, far: [{ range: 25, ttkMax: 2.4 }], dpsMax: 150, dpsCap: 320, headOneShot: false },
   },
   shotgun: {
     id: 'shotgun',
@@ -105,7 +106,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: false, damage: 11, pellets: 8, headMult: 1.25, rpm: 75, magSize: 6, reloadMs: 2500, range: 30, falloffStart: 7, falloffMin: 0.3, spreadDeg: 5.5, projectileSpeed: 0, splashRadius: 0, moveMult: 1 },
     bounds: {},
     handling: { sprintMult: 1.25, sprintAdd: 0.8, crouchMult: 0.85, airMult: 1.3, recoilPitch: 3.2, recoilYaw: 0.8, recovery: 12 },
-    envelope: { refRange: 5, ttkMin: 0.3, ttkMax: 1.4, far: [], dpsMax: 140, headOneShot: true },
+    envelope: { refRange: 5, ttkMin: 0.3, ttkMax: 1.4, far: [], dpsMax: 140, dpsCap: 260, headOneShot: true },
   },
   sniper: {
     id: 'sniper',
@@ -116,7 +117,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: false, damage: 85, pellets: 1, headMult: 2.5, rpm: 42, magSize: 5, reloadMs: 3000, range: 220, falloffStart: 150, falloffMin: 0.9, spreadDeg: 0.1, projectileSpeed: 0, splashRadius: 0, moveMult: 0.88 },
     bounds: {},
     handling: { sprintMult: 4, sprintAdd: 2.5, crouchMult: 0.5, airMult: 3, recoilPitch: 4.5, recoilYaw: 0.6, recovery: 7 },
-    envelope: { refRange: 10, ttkMin: 0.9, ttkMax: 2.4, far: [{ range: 50, ttkMax: 2.4 }], dpsMax: 80, headOneShot: true },
+    envelope: { refRange: 10, ttkMin: 0.9, ttkMax: 2.4, far: [{ range: 50, ttkMax: 2.4 }], dpsMax: 80, dpsCap: 120, headOneShot: true },
   },
   crossbow: {
     id: 'crossbow',
@@ -127,7 +128,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'projectile', auto: false, damage: 70, pellets: 1, headMult: 2, rpm: 55, magSize: 5, reloadMs: 2600, range: 160, falloffStart: 120, falloffMin: 0.85, spreadDeg: 0.2, projectileSpeed: 80, splashRadius: 0, moveMult: 0.95 },
     bounds: { damage: [40, 90], rpm: [30, 80], magSize: [1, 8], reloadMs: [1400, 3400], headMult: [1, 2.5], spreadDeg: [0, 1], projectileSpeed: [45, 120], splashRadius: [0, 3], range: [80, 200], moveMult: [0.85, 1] },
     handling: { sprintMult: 3, sprintAdd: 2, crouchMult: 0.6, airMult: 2.5, recoilPitch: 2.4, recoilYaw: 0.4, recovery: 8 },
-    envelope: { refRange: 10, ttkMin: 0.7, ttkMax: 2.2, far: [{ range: 50, ttkMax: 2.8 }], dpsMax: 90, headOneShot: true },
+    envelope: { refRange: 10, ttkMin: 0.7, ttkMax: 2.2, far: [{ range: 50, ttkMax: 2.8 }], dpsMax: 90, dpsCap: 120, headOneShot: true },
   },
   launcher: {
     id: 'launcher',
@@ -138,7 +139,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'projectile', auto: false, damage: 70, pellets: 1, headMult: 1, rpm: 50, magSize: 4, reloadMs: 3000, range: 90, falloffStart: 90, falloffMin: 1, spreadDeg: 0.5, projectileSpeed: 34, splashRadius: 3, moveMult: 0.85 },
     bounds: {},
     handling: { sprintMult: 2, sprintAdd: 1.5, crouchMult: 0.8, airMult: 1.8, recoilPitch: 3.5, recoilYaw: 0.8, recovery: 7 },
-    envelope: { refRange: 10, ttkMin: 0.8, ttkMax: 2.8, far: [{ range: 25, ttkMax: 3.2 }], dpsMax: 80, headOneShot: false },
+    envelope: { refRange: 10, ttkMin: 0.8, ttkMax: 2.8, far: [{ range: 25, ttkMax: 3.2 }], dpsMax: 80, dpsCap: 160, headOneShot: false },
   },
   energy: {
     id: 'energy',
@@ -149,7 +150,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'projectile', auto: false, damage: 36, pellets: 1, headMult: 1.5, rpm: 110, magSize: 8, reloadMs: 2200, range: 90, falloffStart: 40, falloffMin: 0.7, spreadDeg: 0.6, projectileSpeed: 55, splashRadius: 1.5, moveMult: 0.95 },
     bounds: { damage: [14, 80], rpm: [45, 600], magSize: [3, 40], reloadMs: [1400, 3400], projectileSpeed: [35, 90], splashRadius: [0, 2.5], headMult: [1, 2], moveMult: [0.85, 1.05], range: [50, 140], spreadDeg: [0, 2] },
     handling: { sprintMult: 1.5, sprintAdd: 1, crouchMult: 0.8, airMult: 1.5, recoilPitch: 1.2, recoilYaw: 0.3, recovery: 10 },
-    envelope: { refRange: 10, ttkMin: 0.6, ttkMax: 2.2, far: [{ range: 25, ttkMax: 2.8 }], dpsMax: 110, headOneShot: false },
+    envelope: { refRange: 10, ttkMin: 0.6, ttkMax: 2.2, far: [{ range: 25, ttkMax: 2.8 }], dpsMax: 110, dpsCap: 200, headOneShot: false },
   },
 };
 
