@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { GeneratorId } from '@oh/shared';
 import { ForgeService } from '../src/service.ts';
 import { primitivesGenerator } from '../src/generators/primitives.ts';
@@ -6,7 +6,13 @@ import { bpyGenerator } from '../src/generators/bpy.ts';
 import { generatorOrder } from '../src/select.ts';
 import { MemoryCostLog } from '../src/costlog.ts';
 import type { WeaponGenerator } from '../src/types.ts';
-import { tempDir, testEnv } from './helpers.ts';
+import { blockNetwork, tempDir, testEnv } from './helpers.ts';
+
+let restoreNetwork: () => void = () => undefined;
+beforeAll(() => {
+  restoreNetwork = blockNetwork();
+});
+afterAll(() => restoreNetwork());
 
 function throwing(id: GeneratorId): WeaponGenerator {
   return {

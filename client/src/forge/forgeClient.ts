@@ -1,0 +1,55 @@
+import type { ForgeHealth, GenerateResult, GeneratorId, WeaponStats } from '@oh/shared';
+import type { Game } from '../game/game.ts';
+
+export interface ForgedWeapon {
+  weaponId: string;
+  stats: WeaponStats;
+  glbUrl: string;
+  generator: GeneratorId;
+  mode: 'live' | 'mock';
+  cached: boolean;
+  fallbackFrom: GeneratorId[];
+  fit: GenerateResult['fit'];
+  forgeStats: WeaponStats;
+}
+
+export async function forgeHealth(base: string): Promise<ForgeHealth | null> {
+  try {
+    const r = await fetch(`${base}/api/forge/health`);
+    if (!r.ok) return null;
+    return (await r.json()) as ForgeHealth;
+  } catch {
+    return null;
+  }
+}
+
+export async function forgeAndEquip(game: Game, base: string, prompt: string, generator?: GeneratorId, onStatus?: (s: string) => void): Promise<ForgedWeapon> {
+  onStatus?.('forging');
+  const body: Record<string, unknown> = { prompt };
+  if (generator) body.generator = generator;
+  const r = await fetch(`${base}/api/forge/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`forge returned ${r.status}`);
+  const res = (await r.json()) as GenerateResult;
+  onStatus?.('registering');
+  const row = await game.net.registerWeapon(res.stats.name, res.stats, res.glbUrl, res.generator, prompt);
+  onStatus?.('equipping');
+  await game.net.equipWeapon(row.id);
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    if (game.glbUrl === res.glbUrl) break;
+    await new Promise(r2 => setTimeout(r2, 50));
+  }
+  if (game.glbUrl !== res.glbUrl) throw new Error('weapon GLB did not load');
+  onStatus?.('ready');
+  return {
+    weaponId: row.id.toString(),
+    stats: row.stats,
+    glbUrl: res.glbUrl,
+    generator: res.generator,
+    mode: res.mode,
+    cached: res.cached,
+    fallbackFrom: res.fallbackFrom,
+    fit: res.fit,
+    forgeStats: res.stats,
+  };
+}

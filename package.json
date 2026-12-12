@@ -17,6 +17,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "maps:build": "node scripts/maps-build.mjs",
+    "maps:import": "node scripts/maps-import.mjs",
     "bindings": "node scripts/bindings.mjs",
     "setup": "pnpm install && pnpm exec playwright install chromium"
   },

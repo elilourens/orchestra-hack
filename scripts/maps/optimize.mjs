@@ -116,3 +116,20 @@ export async function optimizeDocument(doc) {
     prune({ keepAttributes: true, keepIndices: true, keepLeaves: true, keepSolidTextures: true, keepExtras: true }),
   );
 }
+
+export const EDITOR_EXTRAS = ['blenderkit', 'asset_data'];
+
+export function stripEditorExtras(doc) {
+  let removed = 0;
+  const root = doc.getRoot();
+  const props = [...root.listMaterials(), ...root.listMeshes(), ...root.listNodes(), ...root.listTextures(), ...root.listScenes()];
+  for (const p of props) {
+    const ex = p.getExtras();
+    if (!ex || !EDITOR_EXTRAS.some(k => k in ex)) continue;
+    const next = { ...ex };
+    for (const k of EDITOR_EXTRAS) delete next[k];
+    p.setExtras(next);
+    removed++;
+  }
+  return removed;
+}

@@ -73,3 +73,18 @@ describe('clampWeapon', () => {
     for (const cls of WEAPON_CLASSES) expect(clampWeapon(presetWeapon(cls))).toEqual(presetWeapon(cls));
   });
 });
+
+describe('starter weapons', () => {
+  it('are clamped, unique and point at weapon GLBs', async () => {
+    const { STARTER_WEAPONS, isStarterGlbUrl } = await import('../src/index.ts');
+    const keys = new Set<string>();
+    for (const s of STARTER_WEAPONS) {
+      expect(clampWeapon(s.stats)).toEqual(s.stats);
+      expect(isStarterGlbUrl(s.glbUrl)).toBe(true);
+      expect(keys.has(s.key)).toBe(false);
+      keys.add(s.key);
+    }
+    expect(STARTER_WEAPONS.length).toBe(5);
+    expect(isStarterGlbUrl('/weapons/../x.glb')).toBe(false);
+  });
+});

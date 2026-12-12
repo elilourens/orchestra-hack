@@ -1,4 +1,4 @@
-import { groundAt, capsuleHits, clearance, rayBlocked, occludersBlock } from './physics.mjs';
+import { groundAt, capsuleHits, clearance, insideSolid, rayBlocked, occludersBlock } from './physics.mjs';
 
 export const PLAYER = { radius: 0.3, height: 1.8, eye: 1.62, chest: 1.1, head: 1.6, step: 0.42 };
 export const DUEL = { minDist: 7, maxDist: 12, freeRadius: 1.5, yawTolerance: 0.02, occluderShrink: 0.12 };
@@ -25,6 +25,8 @@ export function standCheck(bvh, pos) {
   const y = g ?? pos[1];
   const c = capsuleHits(bvh, pos[0], y, pos[2], PLAYER.radius, PLAYER.height, PLAYER.step);
   if (c.hits > 0) errs.push(`capsule r=${PLAYER.radius} h=${PLAYER.height} at ${fmt(pos)} intersects ${c.hits} triangle(s)`);
+  const solid = insideSolid(bvh, pos[0], y + 1, pos[2]);
+  if (solid) errs.push(`${fmt(pos)} is inside the closed collider "${solid}"`);
   return { ok: errs.length === 0, errs, ground: g };
 }
 

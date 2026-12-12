@@ -10,6 +10,7 @@ import {
   PROJECTILE_TICK_MS,
   PROJECTILE_TTL_MS,
   RESPAWN_MS,
+  STARTER_WEAPONS,
   clampWeapon,
   hitDamage,
   pickSpawn,
@@ -267,6 +268,20 @@ function seedPresets(ctx: Ctx): void {
       name: stats.name,
       statsJson: JSON.stringify(stats),
       glbUrl: '',
+      generator: key,
+      prompt: '',
+    });
+  }
+  for (const st of STARTER_WEAPONS) {
+    const key = `starter:${st.key}`;
+    if (have.has(key)) continue;
+    ctx.db.weapon.insert({
+      id: 0n,
+      owner: ctx.identity,
+      isPreset: true,
+      name: st.stats.name,
+      statsJson: JSON.stringify(st.stats),
+      glbUrl: st.glbUrl,
       generator: key,
       prompt: '',
     });
