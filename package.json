@@ -1,0 +1,32 @@
+{
+  "name": "orchestra-hack",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "check": "pnpm guard && pnpm sync && pnpm typecheck && pnpm lint && pnpm test",
+    "guard": "node scripts/guard.mjs",
+    "sync": "node scripts/sync-maps.mjs",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "maps:build": "node scripts/maps-build.mjs",
+    "bindings": "node scripts/bindings.mjs",
+    "setup": "pnpm install && pnpm exec playwright install chromium"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

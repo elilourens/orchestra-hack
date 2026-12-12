@@ -1,0 +1,13 @@
+node_modules
+dist
+.cache
+*.log
+.forge-cache
+.forge-logs
+server/src/maps.gen.ts
+maps/*/source.glb
+test-results
+playwright-report
+.env
+*.env
+.DS_Store
