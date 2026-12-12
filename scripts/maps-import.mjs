@@ -13,7 +13,7 @@ import { buildMapNav, navText } from './maps/nav.mjs';
 import { buildBVH } from './maps/physics.mjs';
 import { cleanCredits, downscaleColourTextures, formatManifest, imageHash, occluderVolume, protectedTextures, soupBounds } from './maps/pipeline.mjs';
 import { repairLayout } from './maps/repair.mjs';
-import { findDates, glbJsonChunk, stripDocumentDates } from './maps/strip-dates.mjs';
+import { findDates, findDatesInJson, glbJsonChunk, stripDocumentDates } from './maps/strip-dates.mjs';
 import { loadWithThree } from './maps/three-load.mjs';
 import { lineOfSight, validateLayout, wallSanity } from './maps/validate.mjs';
 import { boundsFromWalkable, walkableRegion } from './maps/walkable.mjs';
@@ -151,7 +151,7 @@ async function runImport(io, srcDir) {
   }
 
   const json = glbJsonChunk(out);
-  const left = findDates(json ?? '');
+  const left = findDatesInJson(json ?? '{}');
   if (left.length > 0) throw new Error(`date-like strings remain in the GLB JSON chunk: ${left.map(d => `${d.name} "${d.match}"`).join(', ')}`);
   const outDoc = await io.readBinary(new Uint8Array(out));
   const after = documentStats(outDoc);

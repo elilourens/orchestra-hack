@@ -37,6 +37,33 @@ export function findDates(text) {
   return out;
 }
 
+export function jsonStringsText(jsonText) {
+  let root;
+  try {
+    root = JSON.parse(jsonText);
+  } catch {
+    return jsonText;
+  }
+  const parts = [];
+  const walk = (v, key) => {
+    if (typeof v === 'string') parts.push(v);
+    else if (typeof v === 'number' && key !== null && DATE_KEY_RE.test(key)) parts.push(`${key}=${v}`);
+    else if (Array.isArray(v)) for (const x of v) walk(x, key);
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        parts.push(k);
+        walk(x, k);
+      }
+    }
+  };
+  walk(root, null);
+  return parts.join('\n');
+}
+
+export function findDatesInJson(jsonText) {
+  return findDates(jsonStringsText(jsonText));
+}
+
 export function hasDates(text) {
   return findDates(text).length > 0;
 }

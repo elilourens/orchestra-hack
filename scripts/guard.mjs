@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, extname, basename, resolve } from 'node:path';
 import ts from 'typescript';
+import { jsonStringsText } from './maps/strip-dates.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const SL = ['/', '/'].join('');
@@ -23,7 +24,24 @@ const SECRET_PATTERNS = [
   new RegExp(['sk', 'proj', '[A-Za-z0-9_-]{8,}'].join('-')),
   new RegExp(['AKIA', '[0-9A-Z]{16}'].join('')),
   new RegExp('(ANTHROPIC_API_KEY|FAL_KEY|BLENDKIT_API_KEY|OPENAI_API_KEY)\\s*=\\s*[\'"]?[A-Za-z0-9_-]{12,}'),
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{32}/,
 ];
+
+function configuredSecrets() {
+  const dir = process.env.PW_ENV_DIR || join(process.env.HOME || '', '.config', 'prompt-wars');
+  const out = [];
+  for (const f of ['forge.env', 'blendkit.env']) {
+    const p = join(dir, f);
+    if (!existsSync(p)) continue;
+    for (const line of readFileSync(p, 'utf8').split('\n')) {
+      const m = /^\s*(?:export\s+)?[A-Z0-9_]+\s*=\s*['"]?([^'"\s]+)/.exec(line);
+      if (m && m[1].length >= 12) out.push(Buffer.from(m[1]));
+    }
+  }
+  return out;
+}
+
+const KNOWN_SECRETS = configuredSecrets();
 
 const Y = '(?:19|20)\\d{2}';
 const M = '(?:0[1-9]|1[0-2])';
@@ -179,6 +197,51 @@ function glbJson(buf) {
   return buf.subarray(20, 20 + len).toString('utf8');
 }
 
+function printableRuns(buf, min = 8) {
+  const out = [];
+  let start = -1;
+  for (let i = 0; i <= buf.length; i++) {
+    const c = i < buf.length ? buf[i] : 0;
+    const ok = c >= 0x20 && c < 0x7f;
+    if (ok && start < 0) start = i;
+    if (!ok && start >= 0) {
+      if (i - start >= min) out.push(buf.toString('latin1', start, i));
+      start = -1;
+    }
+  }
+  return out.join('\n');
+}
+
+function scanSecrets(file, text, label) {
+  for (const re of SECRET_PATTERNS) {
+    const m = new RegExp(re.source, re.flags).exec(text);
+    if (m) report(file, 0, `looks like a secret in ${label}`);
+  }
+}
+
+function imageMetadata(buf, ext) {
+  const parts = [];
+  if (ext === '.png' && buf.length > 8) {
+    let o = 8;
+    while (o + 8 <= buf.length) {
+      const len = buf.readUInt32BE(o);
+      const type = buf.toString('latin1', o + 4, o + 8);
+      if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt' || type === 'eXIf') parts.push(printableRuns(buf.subarray(o + 8, o + 8 + len), 4));
+      o += 12 + len;
+    }
+  } else if ((ext === '.jpg' || ext === '.jpeg') && buf.length > 4) {
+    let o = 2;
+    while (o + 4 <= buf.length && buf[o] === 0xff) {
+      const marker = buf[o + 1];
+      if (marker === 0xda || marker === 0xd9) break;
+      const len = buf.readUInt16BE(o + 2);
+      if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) parts.push(printableRuns(buf.subarray(o + 4, o + 2 + len), 4));
+      o += 2 + len;
+    }
+  }
+  return parts.join('\n');
+}
+
 function isBinary(buf) {
   const n = Math.min(buf.length, 8000);
   for (let i = 0; i < n; i++) if (buf[i] === 0) return true;
@@ -193,14 +256,25 @@ for (const file of files) {
   const name = basename(file);
   scanDates(file, file, 'file name');
   const buf = readFileSync(abs);
+  if (KNOWN_SECRETS.some(k => buf.includes(k))) report(file, 0, 'contains a value from the local key files');
   if (ext === '.glb') {
     const json = glbJson(buf);
     if (json === null) report(file, 0, 'unreadable GLB JSON chunk');
-    else scanDates(file, json, 'GLB JSON chunk');
+    else {
+      scanDates(file, jsonStringsText(json), 'GLB JSON chunk');
+      scanSecrets(file, json, 'GLB JSON chunk');
+    }
+    scanSecrets(file, printableRuns(buf), 'GLB binary chunk');
     scanned++;
     continue;
   }
-  if (BINARY_EXT.has(ext) || isBinary(buf)) continue;
+  if (BINARY_EXT.has(ext) || isBinary(buf)) {
+    const meta = imageMetadata(buf, ext);
+    if (meta) scanDates(file, meta, 'image metadata');
+    scanSecrets(file, printableRuns(buf), 'binary data');
+    scanned++;
+    continue;
+  }
   const text = buf.toString('utf8');
   scanned++;
   scanDates(file, text, '');
