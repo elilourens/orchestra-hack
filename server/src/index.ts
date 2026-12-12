@@ -10,6 +10,7 @@ import {
   PROJECTILE_TICK_MS,
   PROJECTILE_TTL_MS,
   RESPAWN_MS,
+  STARTER_WEAPONS,
   clampWeapon,
   hitDamage,
   pickSpawn,
@@ -271,6 +272,20 @@ function seedPresets(ctx: Ctx): void {
       prompt: '',
     });
   }
+  for (const st of STARTER_WEAPONS) {
+    const key = `starter:${st.key}`;
+    if (have.has(key)) continue;
+    ctx.db.weapon.insert({
+      id: 0n,
+      owner: ctx.identity,
+      isPreset: true,
+      name: st.stats.name,
+      statsJson: JSON.stringify(st.stats),
+      glbUrl: st.glbUrl,
+      generator: key,
+      prompt: '',
+    });
+  }
 }
 
 function presetId(ctx: Ctx, cls: string): bigint {
@@ -517,9 +532,13 @@ export const join_match = spacetimedb.reducer({ mapId: t.string(), spawnHint: t.
   const map = mapFor(mapId);
   if (!map) throw new SenderError(`unknown map ${mapId}`);
   let p = requirePlayer(ctx);
+  const sameMap = p.matchId !== 0 && p.mapId === map.id;
+  if (sameMap && !p.alive) throw new SenderError('wait for respawn');
+  const keepHp = sameMap ? p.hp : MAX_HP;
   if (p.matchId !== 0) p = leaveMatch(ctx, p);
   const matchId = ensureMatch(ctx, map.id);
-  spawnPlayer(ctx, p, map, matchId, spawnHint);
+  const spawned = spawnPlayer(ctx, p, map, matchId, spawnHint);
+  if (keepHp < MAX_HP) ctx.db.player.identity.update({ ...spawned, hp: keepHp });
 });
 
 export const leave_match = spacetimedb.reducer(ctx => {

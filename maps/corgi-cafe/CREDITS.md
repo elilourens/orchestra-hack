@@ -1,8 +1,7 @@
-# Credits: Corgi Cafe (corgi-cafe)
-
-Personal, non-commercial project. `map.glb` is built from `corgi_fmv.glb` (the glossy "Style C" Corgi Cafe).
-
-- Architecture, furniture, Big Archie and the street are procedural low-poly geometry generated from the Corgi Cafe layout for this project.
-- All 38 tileable textures and the signage are procedural (Pillow and numpy); sign text is generic.
-- Lighting is baked in Blender Cycles (golden-hour sun and Nishita sky) into the `lm_int`, `lm_ext` and `lm_sky` atlases.
-- No third-party models or textures ship in this file.
+# Credits / licences (corgi-fmv)
+- Original Style C scene (interior, Big Archie, layout), London exterior kit (london-kit), corgi plushies, treat jars, neon sign, portraits and paw rugs: procedural, made for this project.
+- three.js r171 and three-mesh-bvh (MIT): vendor/LICENSE-*.txt.
+- Street photography (Google Street View) used only as private visual reference for proportions/palette; nothing embedded.
+## Poly Haven models (CC0, https://polyhaven.com, packed into one 512/256 px atlas each, decimated)
+painted_wooden_chair_01/02, plastic_monobloc_chair_01, GreenChair_01, SchoolChair_01, wooden_table_02, painted_wooden_table, WoodenTable_01, round_wooden_table_02, dining_table, coffee_table_round_01, side_table_01, painted_wooden_stool, metal_stool_03, bar_chair_round_01, Sofa_01, sofa_02, painted_wooden_sofa, ArmChair_01, chinese_sofa, painted_wooden_shelves, wooden_display_shelves_01, steel_frame_shelves_01, wooden_bookshelf_worn, Ottoman_01, painted_wooden_cabinet, potted_plant_04, fern_02, planter_pot_clay, ceramic_pot, planter_box_01, anthurium_botany_01, standing_chalkboard_01, hanging_picture_frame_01/02, fancy_picture_frame_01, standing_picture_frame_01, wall_clock, ceramic_vase_01/02, brass_vase_03, jug_01, wooden_bowl_02, wooden_cutting_board, wicker_basket_02, vintage_electric_kettle, modified_thermos, croissant, carrot_cake, strawberry_chocolate_cake, CashRegister_01, hanging_industrial_lamp, lantern_chandelier_01, industrial_wall_lamp, throw_pillows_01, rubber_duck_toy, brass_pot_01 (authors listed per asset on polyhaven.com/a/<id>).
+- BlendKit (CC0 listed items) / shared kit: not used yet.

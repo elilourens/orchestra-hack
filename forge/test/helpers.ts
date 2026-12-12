@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
@@ -53,4 +53,24 @@ export const DATE_RES = [
 
 export function hasDate(text: string): boolean {
   return DATE_RES.some(re => re.test(text));
+}
+
+export function blockNetwork(): () => void {
+  const real = globalThis.fetch;
+  const guarded = ((input: string | URL | Request, init?: RequestInit) => {
+    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const host = new URL(href).hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost') return Promise.reject(new Error(`network access is blocked in tests (${host})`));
+    return real(input, init);
+  }) as typeof fetch;
+  globalThis.fetch = guarded;
+  return () => {
+    globalThis.fetch = real;
+  };
+}
+
+export function tempEnvDir(lines: Record<string, string>): string {
+  const dir = tempDir('forge-env-');
+  writeFileSync(join(dir, 'forge.env'), Object.entries(lines).map(([k, v]) => `${k}=${v}\n`).join(''));
+  return dir;
 }

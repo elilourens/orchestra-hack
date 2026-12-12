@@ -60,14 +60,18 @@ describe('generator status', () => {
     expect(bpyGenerator.status(testEnv({ FORGE_MOCK: '0', BLENDER_BIN: process.execPath, FORGE_BPY: 'off' }, { anthropic: FAKE }), false)).toMatchObject({ available: false });
   });
 
-  it('img3d is off by default, mock under FORGE_IMG3D=fal with FORGE_MOCK, and needs FAL_KEY plus a concept live', () => {
-    expect(img3dGenerator.status(testEnv(), true)).toMatchObject({ available: false, mode: 'off' });
-    expect(img3dGenerator.status(testEnv({ FORGE_MOCK: '0' }, { fal: FAKE, openai: FAKE }), false)).toMatchObject({ available: false, mode: 'off' });
+  it('img3d is off by default and only enabled with FORGE_IMG3D=fal', () => {
+    expect(img3dGenerator.status(testEnv(), true)).toMatchObject({ available: false, mode: 'off', reason: 'set FORGE_IMG3D=fal to enable' });
+    expect(img3dGenerator.status(testEnv({ FORGE_MOCK: '0' }, { fal: FAKE }), false)).toMatchObject({ available: false, mode: 'off', reason: 'set FORGE_IMG3D=fal to enable' });
+    expect(img3dGenerator.status(testEnv({ FORGE_IMG3D: 'on' }, { fal: FAKE }), true).mode).toBe('off');
+    expect(img3dGenerator.status(testEnv({ FORGE_MOCK: '0' }), false).reason).toContain('FAL_KEY');
     const on = { FORGE_IMG3D: 'fal' };
     expect(img3dGenerator.status(testEnv(on), true)).toMatchObject({ available: true, mode: 'mock' });
-    expect(img3dGenerator.status(testEnv({ ...on, FORGE_MOCK: '0' }), false)).toMatchObject({ available: false, mode: 'off' });
+    expect(img3dGenerator.status(testEnv({ ...on, FORGE_CONCEPT_PROVIDER: 'off' }), true)).toMatchObject({ available: false, mode: 'off' });
+    expect(img3dGenerator.status(testEnv({ ...on, FORGE_MOCK: '0' }), false)).toMatchObject({ available: false, mode: 'off', reason: 'no FAL_KEY in forge.env' });
     expect(img3dGenerator.status(testEnv({ ...on, FORGE_MOCK: '0' }, { fal: FAKE }), false).reason).toContain('concept');
     expect(img3dGenerator.status(testEnv({ ...on, FORGE_MOCK: '0' }, { fal: FAKE, openai: FAKE }), false)).toMatchObject({ available: true, mode: 'live' });
+    expect(img3dGenerator.status(testEnv({ ...on, FORGE_MOCK: '0', FORGE_CONCEPT_PROVIDER: 'mock', FORGE_IMG3D_MODEL: 'trellis' }, { fal: FAKE }), false)).toMatchObject({ available: true, mode: 'live' });
   });
 
   it('concept provider follows the keys and the mock flag', () => {

@@ -1,0 +1,108 @@
+import type { GeneratorId } from '@oh/shared';
+import type { Game } from '../game/game.ts';
+
+export interface TestHook {
+  ready: boolean;
+  errors: string[];
+  state(): unknown;
+  join(mapId: string, spawnHint: number): Promise<boolean>;
+  setKey(code: string, down: boolean): void;
+  look(yaw: number, pitch: number): void;
+  aimAt(playerId: string, zone: 'head' | 'body'): boolean;
+  fire(): Promise<{ ok: boolean; reason: string }>;
+  reload(): void;
+  showScoreboard(v: boolean): void;
+  forge(prompt: string, generator?: GeneratorId): Promise<unknown>;
+  equip(weaponId: string): Promise<boolean>;
+  weapons(): unknown[];
+  frameStats(): unknown;
+  resetFrameStats(): void;
+}
+
+export function installTestHook(game: Game, forgeBase: string, isReady: () => boolean): TestHook {
+  const hook: TestHook = {
+    ready: false,
+    errors: [],
+    state() {
+      const me = game.net.me;
+      return {
+        id: game.net.localId,
+        mapId: game.manifest?.id ?? null,
+        matchMapId: me?.mapId ?? null,
+        connected: game.net.connected,
+        alive: me?.alive ?? false,
+        hp: me?.hp ?? 0,
+        kills: me?.kills ?? 0,
+        deaths: me?.deaths ?? 0,
+        pos: { x: game.move.pos.x, y: game.move.pos.y, z: game.move.pos.z },
+        yaw: game.move.yaw,
+        pitch: game.move.pitch,
+        weaponId: me ? me.weaponId.toString() : null,
+        weaponName: game.stats.name,
+        stats: game.stats,
+        ammo: game.ammo,
+        reloading: game.reloading,
+        glbLoaded: game.glbUrl,
+        players: game.remoteStates(),
+        scoreboardRows: [...game.hud.rows],
+        scoreboardVisible: game.hud.boardShown,
+        killFeed: game.hud.feedTexts,
+        hits: game.hits,
+        fps: game.fps,
+        renderScale: game.renderScale,
+        rtt: game.net.rtt,
+        rejected: game.net.rejected,
+        lastFire: game.lastFireResult,
+        map: game.map ? game.map.stats : null,
+        render: { calls: game.renderer.info.render.calls, triangles: game.renderer.info.render.triangles, programs: game.renderer.info.programs?.length ?? 0, geometries: game.renderer.info.memory.geometries, textures: game.renderer.info.memory.textures },
+      };
+    },
+    async join(mapId, spawnHint) {
+      await game.enter(mapId, spawnHint);
+      return !!game.net.me?.alive;
+    },
+    setKey(code, down) {
+      game.setKey(code, down);
+    },
+    look(yaw, pitch) {
+      game.look(yaw, pitch);
+    },
+    aimAt(id, zone) {
+      return game.aimAt(id, zone);
+    },
+    fire() {
+      return game.fireOnce();
+    },
+    reload() {
+      game.reload();
+    },
+    showScoreboard(v) {
+      game.hud.showBoard(v);
+    },
+    async forge(prompt, generator) {
+      const { forgeAndEquip } = await import('../forge/forgeClient.ts');
+      return forgeAndEquip(game, forgeBase, prompt, generator);
+    },
+    async equip(weaponId) {
+      await game.net.equipWeapon(BigInt(weaponId));
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline) {
+        if (game.net.me?.weaponId.toString() === weaponId) return true;
+        await new Promise(r => setTimeout(r, 30));
+      }
+      return false;
+    },
+    weapons() {
+      return [...game.net.weapons.values()].map(w => ({ id: w.id.toString(), name: w.name, isPreset: w.isPreset, glbUrl: w.glbUrl, generator: w.generator, stats: w.stats, owner: w.owner }));
+    },
+    frameStats() {
+      return game.frameStats();
+    },
+    resetFrameStats() {
+      game.resetFrameStats();
+    },
+  };
+  Object.defineProperty(hook, 'ready', { get: isReady, enumerable: true });
+  (window as unknown as { __pw: TestHook }).__pw = hook;
+  return hook;
+}

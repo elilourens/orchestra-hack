@@ -83,7 +83,8 @@ describe('kit live path against a local fake Messages API', () => {
     expect((w.rawStats as { weaponClass: string }).weaponClass).toBe('pistol');
     expect((await parseGlb(w.glb)).tris).toBe(w.tris);
     const req = seen.at(-1)!;
-    expect([req.headers['x-api-key'], req.headers.authorization]).toContain(req.headers['x-api-key'] === KEY ? KEY : `Bearer ${KEY}`);
+    const auth = req.headers['x-api-key'] ?? String(req.headers.authorization ?? '').replace(/^Bearer /, '');
+    expect(auth).toBe(KEY);
     expect(req.body.model).toBe('claude-opus-5-5');
     expect(req.body.output_config).toEqual({ effort: 'medium' });
     expect(req.body.stream).toBe(true);

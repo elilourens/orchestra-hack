@@ -1,4 +1,5 @@
 import { type AssetKind, type ForgeStage, type GeneratorId, type GeneratorStatus, isGeneratorId } from '@oh/shared';
+import { resolveBlender } from './bpy/blender.ts';
 import { type ForgeEnv, envStr } from './env.ts';
 import type { ConceptImage, GeneratedWeapon, GeneratorContext, WeaponGenerator } from './types.ts';
 
@@ -9,7 +10,8 @@ export function supportsKind(gen: WeaponGenerator, kind: AssetKind): boolean {
 }
 
 export function fallbackChain(env: ForgeEnv): GeneratorId[] {
-  const raw = envStr(env, 'FORGE_FALLBACK_CHAIN', DEFAULT_FALLBACK_CHAIN.join(','));
+  const def = resolveBlender(env) ? DEFAULT_FALLBACK_CHAIN : DEFAULT_FALLBACK_CHAIN.filter(id => id !== 'bpy');
+  const raw = envStr(env, 'FORGE_FALLBACK_CHAIN', def.join(','));
   const ids = raw
     .split(',')
     .map(s => s.trim())

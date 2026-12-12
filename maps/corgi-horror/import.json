@@ -1,0 +1,265 @@
+{
+  "source": {
+    "glb": "corgi_horror.glb"
+  },
+  "derived": {
+    "name": "Corgi Cafe: Night Shift",
+    "look": {
+      "exposure": 1.35,
+      "lmGain": 3.2,
+      "fog": 0.0566,
+      "beam": 0.06,
+      "torch": 70,
+      "torchAng": 0.34,
+      "torchPen": 0.55,
+      "amb": 1.7,
+      "bloom": 0.45,
+      "bloomR": 0.6,
+      "bloomT": 0.85,
+      "grain": 0.07,
+      "vig": 0.62,
+      "sat": 0.62,
+      "con": 1.24,
+      "extGain": 1,
+      "fogCol": [
+        0.058,
+        0.074,
+        0.057
+      ]
+    },
+    "rooms": [
+      {
+        "name": "Window Bar",
+        "pos": [
+          -13,
+          0,
+          8.6
+        ],
+        "look": [
+          6,
+          1.5,
+          12.4
+        ]
+      },
+      {
+        "name": "Big Archie",
+        "pos": [
+          4.6,
+          0,
+          13.4
+        ],
+        "look": [
+          -0.2,
+          1.7,
+          9.8
+        ]
+      },
+      {
+        "name": "Counter Hall",
+        "pos": [
+          -0.6,
+          0,
+          5.2
+        ],
+        "look": [
+          -0.6,
+          1.4,
+          -2
+        ]
+      },
+      {
+        "name": "Pup Park",
+        "pos": [
+          -8,
+          0,
+          5
+        ],
+        "look": [
+          -12.4,
+          0.8,
+          -2.2
+        ]
+      },
+      {
+        "name": "Plant Room",
+        "pos": [
+          7.2,
+          0,
+          4.7
+        ],
+        "look": [
+          13.5,
+          1.4,
+          -2.5
+        ]
+      },
+      {
+        "name": "The Nave",
+        "pos": [
+          10.2,
+          0,
+          -7.2
+        ],
+        "look": [
+          1,
+          2.2,
+          -13
+        ]
+      },
+      {
+        "name": "The Loft",
+        "pos": [
+          13.6,
+          3.5,
+          -12.6
+        ],
+        "look": [
+          2,
+          3,
+          -8
+        ]
+      },
+      {
+        "name": "Roof Terrace",
+        "pos": [
+          -4.8,
+          0,
+          -7
+        ],
+        "look": [
+          -11.5,
+          1.4,
+          -12.5
+        ]
+      },
+      {
+        "name": "The Street",
+        "pos": [
+          -2,
+          0,
+          18.6
+        ],
+        "look": [
+          10,
+          1.4,
+          27
+        ],
+        "ext": true
+      },
+      {
+        "name": "Crashed Bus",
+        "pos": [
+          8,
+          -0.12,
+          24
+        ],
+        "look": [
+          20,
+          1.8,
+          29.5
+        ],
+        "ext": true
+      }
+    ],
+    "meta": {
+      "keys": [
+        "flicker",
+        "street"
+      ],
+      "flicker": 14
+    },
+    "collision": {
+      "rooms": [
+        "Ceilings",
+        "Roof_Glass",
+        "Decals",
+        "Fixtures",
+        "Sky",
+        "LMHOLD_",
+        "FLHOLD_"
+      ],
+      "mkExact": [],
+      "mkPrefix": [
+        "bulb",
+        "shade",
+        "glow",
+        "tube",
+        "lens",
+        "ceil_",
+        "fix_cord",
+        "d_",
+        "p_",
+        "paper",
+        "vlc_"
+      ],
+      "nocolFlag": "nocol",
+      "colliderFlag": "collider"
+    },
+    "hidePrefixes": [
+      "FLHOLD_"
+    ],
+    "fields": {
+      "lighting": {
+        "exposure": 1.35,
+        "toneMapping": "agx",
+        "ambient": {
+          "sky": "#9ead9b",
+          "ground": "#5d594b",
+          "intensity": 3.23
+        },
+        "envIntensity": 0,
+        "lightmap": {
+          "holderPrefix": "LMHOLD_",
+          "decodeK": 2,
+          "intensity": 3.2,
+          "keyFrom": "userData",
+          "userDataKey": "lm",
+          "defaultKey": "NONE",
+          "roomKeys": {}
+        },
+        "flashlight": {
+          "color": "#fff0d8",
+          "intensity": 70,
+          "angle": 0.34,
+          "distance": 34
+        },
+        "background": "#444d44"
+      },
+      "fog": {
+        "type": "exp2",
+        "density": 0.0566,
+        "color": "#444d44",
+        "near": 1,
+        "far": 90
+      },
+      "post": {
+        "bloom": true,
+        "bloomStrength": 0.45,
+        "bloomRadius": 0.6,
+        "bloomThreshold": 0.85,
+        "grade": "horror",
+        "vignette": 0.62,
+        "grain": 0.07,
+        "saturation": 0.62,
+        "contrast": 1.24
+      },
+      "camera": {
+        "near": 0.05,
+        "far": 90,
+        "fov": 66
+      }
+    },
+    "bounds": {
+      "min": [
+        -44,
+        -6,
+        -15.5
+      ],
+      "max": [
+        44,
+        13,
+        35
+      ]
+    }
+  }
+}

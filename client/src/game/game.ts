@@ -1,0 +1,768 @@
+import {
+  AgXToneMapping,
+  Color,
+  Fog,
+  FogExp2,
+  NoToneMapping,
+  ACESFilmicToneMapping,
+  NeutralToneMapping,
+  PerspectiveCamera,
+  Scene,
+  SpotLight,
+  SRGBColorSpace,
+  Vector3,
+  WebGLRenderer,
+  type ToneMapping,
+} from 'three';
+import {
+  HIT_ZONE_HEAD,
+  INTERP_DELAY_MS,
+  POSE_FLAG_CROUCH,
+  POSE_FLAG_GROUNDED,
+  POSE_FLAG_SPRINT,
+  POSE_SEND_HZ,
+  SIM_DT,
+  eyeHeight,
+  fireIntervalMs,
+  headCenterY,
+  pointInBox,
+  presetWeapon,
+  spreadDirection,
+  starterByUrl,
+  validateMapManifest,
+  yawPitchToDir,
+  type MapManifest,
+  type Teleport,
+  type V3,
+  type WeaponStats,
+} from '@oh/shared';
+import type { LoadedMap } from '../map/loader.ts';
+import type { PostChain } from '../render/post.ts';
+import type { Net} from '../net/net.ts';
+import { type HitView, type LocalPoseView, type ShotView, type WeaponView } from '../net/net.ts';
+import type { Snapshot } from '../net/interp.ts';
+import { InputHistory, reconcile } from './predict.ts';
+import { newMoveState, stepMove, type InputFrame } from './controller.ts';
+import { Avatar } from '../players/remote.ts';
+import { Fx } from '../weapons/fx.ts';
+import { Viewmodel } from '../weapons/viewmodel.ts';
+import { Hud, type ScoreRow } from '../ui/hud.ts';
+
+export interface MapEntry {
+  id: string;
+  name: string;
+}
+
+export interface RemoteState {
+  id: string;
+  name: string;
+  alive: boolean;
+  hp: number;
+  kills: number;
+  deaths: number;
+  pos: { x: number; y: number; z: number };
+  crouch: boolean;
+}
+
+const FRAME_SAMPLES = 600;
+
+function toneMappingOf(s: string): ToneMapping {
+  if (s === 'aces') return ACESFilmicToneMapping;
+  if (s === 'neutral') return NeutralToneMapping;
+  if (s === 'none') return NoToneMapping;
+  return AgXToneMapping;
+}
+
+export class Game {
+  readonly renderer: WebGLRenderer;
+  readonly scene = new Scene();
+  readonly camera: PerspectiveCamera;
+  readonly net: Net;
+  readonly hud: Hud;
+  readonly quality: 'low' | 'high';
+  readonly canvas: HTMLCanvasElement;
+  map: LoadedMap | null = null;
+  manifest: MapManifest | null = null;
+  private post: PostChain | null = null;
+  private flashlight: SpotLight | null = null;
+  readonly move = newMoveState();
+  private readonly history = new InputHistory(240);
+  private readonly frame: InputFrame = { seq: 0, fwd: 0, strafe: 0, jump: false, crouch: false, sprint: false, yaw: 0, pitch: 0, dt: SIM_DT };
+  private seq = 0;
+  private fireSeq = 1;
+  private acc = 0;
+  private sendAcc = 0;
+  private lastT = 0;
+  private time = 0;
+  readonly keys = new Set<string>();
+  private jumpQueued = false;
+  private triggerHeld = false;
+  private triggerPulled = false;
+  private lastSpawnSeq = -1;
+  private lastCorrection = -1;
+  private spawned = false;
+  private eyeY = 1.62;
+  private readonly avatars = new Map<string, Avatar>();
+  private readonly snap: Snapshot = { t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
+  private readonly fx: Fx;
+  readonly viewmodel: Viewmodel;
+  private equippedId = -1n;
+  stats: WeaponStats = presetWeapon('pistol');
+  ammo = 0;
+  private reloadUntil = 0;
+  private lastFireAt = -1e9;
+  hits = 0;
+  kills = 0;
+  private readonly frameMs = new Float32Array(FRAME_SAMPLES);
+  private frameN = 0;
+  private frameHead = 0;
+  fps = 0;
+  private fpsAcc = 0;
+  private fpsCount = 0;
+  private boardAcc = 0;
+  private teleportPending: Teleport | null = null;
+  private teleportCooldown = 0;
+  private readonly tmpDir: V3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpPellet: V3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpEye: V3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpV = new Vector3();
+  private readonly tmpRight = new Vector3();
+  private loading: Promise<void> | null = null;
+  glbUrl: string | null = null;
+  lastFireResult = '';
+  onMapLoaded: ((m: LoadedMap) => void) | null = null;
+  private basePixelRatio = 1;
+  renderScale = 1;
+  private scaleAccMs = 0;
+  private scaleFrames = 0;
+  fixedScale: number | null = null;
+
+  constructor(canvas: HTMLCanvasElement, net: Net, hudParent: HTMLElement, quality: 'low' | 'high') {
+    this.canvas = canvas;
+    this.net = net;
+    this.quality = quality;
+    this.renderer = new WebGLRenderer({ canvas, antialias: quality === 'high', powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1);
+    this.renderer.setPixelRatio(this.basePixelRatio * this.renderScale);
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.camera = new PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 400);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
+    this.hud = new Hud(hudParent);
+    this.fx = new Fx(this.scene);
+    this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
+    this.viewmodel.setProcedural('pistol');
+    window.addEventListener('resize', () => this.resize());
+    net.onLocalPose(p => this.onLocalPose(p));
+    net.onHit(h => this.onHit(h));
+    net.onShot(s => this.onShot(s));
+    this.bindInput();
+  }
+
+  setRenderScale(scale: number): void {
+    const next = Math.min(1, Math.max(0.4, Math.round(scale * 20) / 20));
+    if (next === this.renderScale) return;
+    this.renderScale = next;
+    this.renderer.setPixelRatio(this.basePixelRatio * next);
+    this.post?.setPixelRatio(this.basePixelRatio * next);
+    this.resize();
+  }
+
+  private adaptScale(ms: number): void {
+    if (this.fixedScale !== null) return;
+    this.scaleAccMs += ms;
+    this.scaleFrames++;
+    if (this.scaleAccMs < 1500) return;
+    const avg = this.scaleAccMs / this.scaleFrames;
+    this.scaleAccMs = 0;
+    this.scaleFrames = 0;
+    if (avg > 24) this.setRenderScale(this.renderScale - 0.15);
+    else if (avg < 13 && this.renderScale < 1) this.setRenderScale(this.renderScale + 0.05);
+  }
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.viewmodel.setAspect(w / h);
+    this.post?.setSize(w, h);
+  }
+
+  private bindInput(): void {
+    window.addEventListener('keydown', e => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      this.setKey(e.code, true);
+      if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
+    });
+    window.addEventListener('keyup', e => this.setKey(e.code, false));
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.triggerHeld = false;
+    });
+    this.canvas.addEventListener('mousedown', e => {
+      if (document.pointerLockElement !== this.canvas) {
+        try {
+          const r = this.canvas.requestPointerLock() as unknown;
+          if (r && typeof (r as Promise<void>).catch === 'function') (r as Promise<void>).catch(() => undefined);
+        } catch {
+          return;
+        }
+        return;
+      }
+      if (e.button === 0) this.setTrigger(true);
+    });
+    window.addEventListener('mouseup', e => {
+      if (e.button === 0) this.setTrigger(false);
+    });
+    document.addEventListener('mousemove', e => {
+      if (document.pointerLockElement !== this.canvas) return;
+      this.look(this.move.yaw - e.movementX * 0.0022, this.move.pitch - e.movementY * 0.0022);
+    });
+  }
+
+  setKey(code: string, down: boolean): void {
+    if (down) {
+      if (code === 'Space' && !this.keys.has('Space')) this.jumpQueued = true;
+      if (code === 'KeyR') this.reload();
+      if (code === 'Tab') this.hud.showBoard(true);
+      this.keys.add(code);
+    } else {
+      this.keys.delete(code);
+      if (code === 'Tab') this.hud.showBoard(false);
+    }
+  }
+
+  setTrigger(down: boolean): void {
+    if (down && !this.triggerHeld) this.triggerPulled = true;
+    this.triggerHeld = down;
+  }
+
+  look(yaw: number, pitch: number): void {
+    this.move.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    this.move.pitch = Math.max(-1.45, Math.min(1.45, pitch));
+  }
+
+  async fetchMaps(): Promise<{ entries: MapEntry[]; def: string }> {
+    let order: string[] = [];
+    let def = '';
+    try {
+      const r = await fetch('/maps/index.json');
+      if (r.ok) {
+        const j = (await r.json()) as { default?: string; order?: string[] };
+        order = Array.isArray(j.order) ? j.order.filter(s => typeof s === 'string') : [];
+        def = typeof j.default === 'string' ? j.default : '';
+      }
+    } catch {
+      order = [];
+    }
+    if (order.length === 0) order = ['corgi-horror', 'corgi-cafe'];
+    const entries: MapEntry[] = [];
+    for (const id of order) {
+      const m = await this.fetchManifest(id).catch(() => null);
+      if (m) entries.push({ id: m.id, name: m.name });
+    }
+    if (!def || !entries.some(e => e.id === def)) def = entries[0]?.id ?? '';
+    return { entries, def };
+  }
+
+  async fetchManifest(id: string): Promise<MapManifest> {
+    const r = await fetch(`/maps/${id}/map.json`);
+    if (!r.ok) throw new Error(`map ${id} not found`);
+    const v = validateMapManifest(await r.json());
+    if (!v.ok) throw new Error(`map ${id} invalid: ${v.errors.join('; ')}`);
+    return v.manifest;
+  }
+
+  async loadMap(id: string, onProgress?: (f: number) => void): Promise<void> {
+    if (this.manifest?.id === id && this.map) return;
+    const manifest = await this.fetchManifest(id);
+    const { loadMap } = await import('../map/loader.ts');
+    this.post?.dispose();
+    this.post = null;
+    this.map?.dispose();
+    this.map = null;
+    if (this.flashlight) {
+      this.camera.remove(this.flashlight);
+      this.camera.remove(this.flashlight.target);
+      this.flashlight.dispose();
+      this.flashlight = null;
+    }
+    const L = manifest.lighting;
+    this.scene.background = new Color(L.background);
+    const f = manifest.fog;
+    this.scene.fog = f.type === 'exp2' ? new FogExp2(new Color(f.color), f.density) : f.type === 'linear' ? new Fog(new Color(f.color), f.near, f.far) : null;
+    this.camera.near = manifest.camera.near;
+    const fogReach = f.type === 'exp2' && f.density > 0 ? 2.4 / f.density : f.type === 'linear' ? f.far : Infinity;
+    this.camera.far = Math.max(20, Math.min(manifest.camera.far, fogReach));
+    this.camera.fov = manifest.camera.fov;
+    this.camera.updateProjectionMatrix();
+    const usePost = this.quality === 'high';
+    this.renderer.toneMapping = usePost ? NoToneMapping : toneMappingOf(L.toneMapping);
+    this.renderer.toneMappingExposure = L.exposure;
+    this.map = await loadMap(manifest, this.renderer, this.scene, onProgress);
+    this.manifest = manifest;
+    if (L.flashlight) {
+      const fl = new SpotLight(new Color(L.flashlight.color), L.flashlight.intensity, L.flashlight.distance, L.flashlight.angle, 0.55, 1.6);
+      fl.position.set(0.15, -0.1, 0);
+      fl.target.position.set(0, 0, -1);
+      this.camera.add(fl);
+      this.camera.add(fl.target);
+      this.flashlight = fl;
+    }
+    if (usePost) {
+      const { PostChain } = await import('../render/post.ts');
+      this.post = new PostChain(this.renderer, this.scene, this.camera, manifest.post, L, window.innerWidth, window.innerHeight);
+      this.post.setPixelRatio(this.basePixelRatio * this.renderScale);
+    }
+    this.spawned = false;
+    this.lastSpawnSeq = -1;
+    this.onMapLoaded?.(this.map);
+  }
+
+  async enter(mapId: string, spawnHint: number, onProgress?: (f: number) => void): Promise<void> {
+    if (this.loading) await this.loading.catch(() => undefined);
+    const run = async () => {
+      await this.loadMap(mapId, onProgress);
+      const prevSpawn = this.net.localPose?.spawnSeq ?? -1;
+      this.spawned = false;
+      await this.net.joinMatch(mapId, spawnHint);
+      const deadline = performance.now() + 10000;
+      while (performance.now() < deadline) {
+        const me = this.net.me;
+        const lp = this.net.localPose;
+        if (me && me.mapId === mapId && me.alive && lp && (lp.spawnSeq !== prevSpawn || this.spawned)) {
+          this.snapToServer(lp);
+          break;
+        }
+        await new Promise(r => setTimeout(r, 30));
+      }
+    };
+    this.loading = run();
+    try {
+      await this.loading;
+    } finally {
+      this.loading = null;
+    }
+  }
+
+  private snapToServer(p: LocalPoseView): void {
+    this.move.pos.x = p.x;
+    this.move.pos.y = p.y;
+    this.move.pos.z = p.z;
+    this.move.vx = 0;
+    this.move.vy = 0;
+    this.move.vz = 0;
+    this.move.grounded = true;
+    this.move.crouch = false;
+    this.look(p.yaw, 0);
+    this.eyeY = p.y + eyeHeight(false);
+    this.history.clear();
+    this.lastSpawnSeq = p.spawnSeq;
+    this.lastCorrection = p.correction;
+    this.spawned = true;
+    this.ammo = this.stats.magSize;
+    this.reloadUntil = 0;
+  }
+
+  private onLocalPose(p: LocalPoseView): void {
+    if (!this.map) return;
+    if (p.spawnSeq !== this.lastSpawnSeq) {
+      this.snapToServer(p);
+      return;
+    }
+    if (p.correction !== this.lastCorrection) {
+      this.lastCorrection = p.correction;
+      reconcile(this.move, this.history, p.seq, p.x, p.y, p.z, this.map.world, this.stats.moveMult);
+      return;
+    }
+    this.history.dropThrough(p.seq);
+  }
+
+  private nameOf(id: string): string {
+    return this.net.players.get(id)?.name ?? id.slice(-4);
+  }
+
+  private onHit(h: HitView): void {
+    const me = this.net.localId;
+    if (h.attacker === me) {
+      this.hits++;
+      this.hud.hitMarker(h.zone === HIT_ZONE_HEAD, h.killed);
+      if (h.killed && h.victim !== me) this.kills++;
+    }
+    if (h.victim === me) this.hud.damageFlash();
+    this.fx.impact(h.x, h.y, h.z);
+    if (h.killed) {
+      const w = this.net.weapon(h.weaponId);
+      const killer = h.attacker === h.victim ? 'world' : this.nameOf(h.attacker);
+      this.hud.killFeed(`${killer} [${w?.name ?? 'weapon'}] ${this.nameOf(h.victim)}`, performance.now());
+    }
+  }
+
+  private onShot(s: ShotView): void {
+    if (s.shooter === this.net.localId) return;
+    const d = s.dist > 0 ? s.dist : 30;
+    this.fx.tracer(s.ox, s.oy - 0.15, s.oz, s.ox + s.dx * d, s.oy + s.dy * d, s.oz + s.dz * d, false);
+  }
+
+  private currentWeapon(): WeaponView | undefined {
+    const me = this.net.me;
+    return me ? this.net.weapon(me.weaponId) : undefined;
+  }
+
+  private syncWeapon(): void {
+    const me = this.net.me;
+    if (!me) return;
+    const w = this.net.weapon(me.weaponId);
+    if (!w || me.weaponId === this.equippedId) return;
+    this.equippedId = me.weaponId;
+    this.stats = w.stats;
+    this.ammo = w.stats.magSize;
+    this.reloadUntil = 0;
+    if (w.glbUrl) {
+      const st = starterByUrl(w.glbUrl);
+      this.glbUrl = null;
+      void this.viewmodel.setGlb(w.glbUrl, w.stats.weaponClass, st ? st.muzzle : null).then(ok => {
+        if (ok && this.equippedId === me.weaponId) this.glbUrl = w.glbUrl;
+      });
+    } else {
+      this.glbUrl = null;
+      this.viewmodel.setProcedural(w.stats.weaponClass);
+    }
+  }
+
+  reload(): void {
+    const now = performance.now();
+    if (this.reloadUntil > now || this.ammo >= this.stats.magSize) return;
+    this.reloadUntil = now + this.stats.reloadMs;
+    void this.net.reload();
+  }
+
+  get reloading(): boolean {
+    return this.reloadUntil > performance.now();
+  }
+
+  async fireOnce(): Promise<{ ok: boolean; reason: string }> {
+    const me = this.net.me;
+    if (!me || !me.alive || !this.map || !this.spawned) return { ok: false, reason: 'not alive' };
+    const now = performance.now();
+    if (this.reloadUntil > now) return { ok: false, reason: 'reloading' };
+    if (this.reloadUntil !== 0 && this.reloadUntil <= now) {
+      this.reloadUntil = 0;
+      this.ammo = this.stats.magSize;
+    }
+    if (this.ammo <= 0) {
+      this.reload();
+      return { ok: false, reason: 'empty' };
+    }
+    const interval = fireIntervalMs(this.stats);
+    if (now - this.lastFireAt < interval) return { ok: false, reason: 'cooldown' };
+    this.lastFireAt = now;
+    const eye = this.tmpEye;
+    eye.x = this.move.pos.x;
+    eye.y = this.move.pos.y + eyeHeight(this.move.crouch);
+    eye.z = this.move.pos.z;
+    const dir = yawPitchToDir(this.move.yaw, this.move.pitch, this.tmpDir);
+    const w = this.stats;
+    const seq = this.fireSeq++ >>> 0;
+    const wall = this.map.world.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, w.range);
+    const maxDist = wall >= 0 ? wall : w.range;
+    this.tmpRight.set(Math.cos(this.move.yaw), 0, -Math.sin(this.move.yaw));
+    const mx = eye.x + this.tmpRight.x * 0.18 + dir.x * 0.4;
+    const my = eye.y - 0.15 + dir.y * 0.4;
+    const mz = eye.z + this.tmpRight.z * 0.18 + dir.z * 0.4;
+    if (w.fireMode === 'hitscan') {
+      for (let i = 0; i < w.pellets; i++) {
+        const pd = w.spreadDeg > 0 ? spreadDirection(dir, w.spreadDeg, seq, i, this.tmpPellet) : dir;
+        const t = this.map.world.raycast(eye.x, eye.y, eye.z, pd.x, pd.y, pd.z, w.range);
+        const d = t >= 0 ? t : w.range;
+        this.fx.tracer(mx, my, mz, eye.x + pd.x * d, eye.y + pd.y * d, eye.z + pd.z * d, true);
+        if (t >= 0 && i < 3) this.fx.impact(eye.x + pd.x * d, eye.y + pd.y * d, eye.z + pd.z * d);
+      }
+    }
+    this.viewmodel.fired();
+    this.ammo--;
+    if (this.ammo <= 0) this.reloadUntil = now + w.reloadMs;
+    const res = await this.net.fire({
+      seq,
+      ox: eye.x,
+      oy: eye.y,
+      oz: eye.z,
+      dx: dir.x,
+      dy: dir.y,
+      dz: dir.z,
+      maxDist,
+      viewDelayMs: Math.round(INTERP_DELAY_MS + Math.min(200, this.net.rtt / 2)),
+    });
+    this.lastFireResult = res.ok ? 'ok' : res.reason;
+    if (!res.ok && /empty|reloading/.test(res.reason)) {
+      this.ammo = 0;
+      if (this.reloadUntil <= performance.now()) this.reloadUntil = performance.now() + w.reloadMs;
+    }
+    return res;
+  }
+
+  private simStep(): void {
+    const map = this.map;
+    if (!map) return;
+    const f = this.frame;
+    const k = this.keys;
+    f.seq = ++this.seq;
+    f.fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+    f.strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    if (k.has('ArrowLeft')) this.look(this.move.yaw + 1.8 * SIM_DT, this.move.pitch);
+    if (k.has('ArrowRight')) this.look(this.move.yaw - 1.8 * SIM_DT, this.move.pitch);
+    f.jump = this.jumpQueued;
+    this.jumpQueued = false;
+    f.crouch = k.has('KeyC') || k.has('ControlLeft');
+    f.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
+    f.yaw = this.move.yaw;
+    f.pitch = this.move.pitch;
+    f.dt = SIM_DT;
+    if (this.teleportPending) {
+      const to = this.teleportPending.to;
+      this.move.pos.x = to.pos[0];
+      this.move.pos.y = to.pos[1];
+      this.move.pos.z = to.pos[2];
+      this.move.vy = 0;
+      this.move.grounded = true;
+      this.look(to.yaw, 0);
+      f.yaw = this.move.yaw;
+      this.teleportPending = null;
+      this.history.clear();
+      this.sendPose();
+      this.teleportCooldown = 1.0;
+      return;
+    }
+    stepMove(this.move, f, map.world, this.stats.moveMult);
+    this.history.push(f);
+    this.teleportCooldown = Math.max(0, this.teleportCooldown - SIM_DT);
+    if (this.teleportCooldown <= 0 && this.manifest) {
+      this.tmpV.set(this.move.pos.x, this.move.pos.y + 0.5, this.move.pos.z);
+      for (const t of this.manifest.teleports) {
+        if (pointInBox(this.tmpV, t.from)) {
+          this.sendPose();
+          this.teleportPending = t;
+          break;
+        }
+      }
+    }
+  }
+
+  private sendPose(): void {
+    const flags = (this.move.crouch ? POSE_FLAG_CROUCH : 0) | (this.move.grounded ? POSE_FLAG_GROUNDED : 0) | (this.keys.has('ShiftLeft') ? POSE_FLAG_SPRINT : 0);
+    this.net.sendPose(this.seq >>> 0, this.move.pos.x, this.move.pos.y, this.move.pos.z, this.move.yaw, this.move.pitch, flags);
+  }
+
+  remoteStates(): RemoteState[] {
+    const out: RemoteState[] = [];
+    const tRender = this.net.clock.toServer(performance.now()) - INTERP_DELAY_MS;
+    for (const p of this.net.matchPlayers()) {
+      if (p.id === this.net.localId) continue;
+      const buf = this.net.remotes.get(p.id);
+      const s = this.snap;
+      const ok = buf ? buf.sample(tRender, s) : false;
+      out.push({ id: p.id, name: p.name, alive: p.alive, hp: p.hp, kills: p.kills, deaths: p.deaths, pos: ok ? { x: s.x, y: s.y, z: s.z } : { x: NaN, y: NaN, z: NaN }, crouch: ok ? (s.flags & POSE_FLAG_CROUCH) !== 0 : false });
+    }
+    return out;
+  }
+
+  aimAt(id: string, zone: 'head' | 'body'): boolean {
+    const r = this.remoteStates().find(p => p.id === id);
+    if (!r || !Number.isFinite(r.pos.x)) return false;
+    const ty = r.pos.y + (zone === 'head' ? headCenterY(r.crouch) : 1.05);
+    const ex = this.move.pos.x;
+    const ey = this.move.pos.y + eyeHeight(this.move.crouch);
+    const ez = this.move.pos.z;
+    const dx = r.pos.x - ex;
+    const dy = ty - ey;
+    const dz = r.pos.z - ez;
+    this.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+    return true;
+  }
+
+  private updateRemotes(): void {
+    const tRender = this.net.clock.toServer(performance.now()) - INTERP_DELAY_MS;
+    const seen = new Set<string>();
+    for (const p of this.net.matchPlayers()) {
+      if (p.id === this.net.localId) continue;
+      seen.add(p.id);
+      let a = this.avatars.get(p.id);
+      if (!a) {
+        a = new Avatar(p.id);
+        this.avatars.set(p.id, a);
+        this.scene.add(a.group);
+      }
+      a.setName(p.name);
+      const buf = this.net.remotes.get(p.id);
+      if (buf && buf.sample(tRender, this.snap)) a.apply(this.snap, p.alive);
+      else a.group.visible = false;
+    }
+    for (const [id, a] of this.avatars) {
+      if (!seen.has(id)) {
+        a.dispose(this.scene);
+        this.avatars.delete(id);
+      }
+    }
+  }
+
+  private updateProjectiles(): void {
+    const now = performance.now();
+    let i = 0;
+    for (const p of this.net.projectiles.values()) {
+      if (i >= this.fx.maxProjectiles) break;
+      const dt = Math.min(0.15, (now - p.recvMs) / 1000);
+      this.fx.setProjectile(i++, p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt);
+    }
+    this.fx.finishProjectiles(i);
+  }
+
+  private recordFrame(ms: number): void {
+    this.frameMs[this.frameHead] = ms;
+    this.frameHead = (this.frameHead + 1) % FRAME_SAMPLES;
+    if (this.frameN < FRAME_SAMPLES) this.frameN++;
+    this.fpsAcc += ms;
+    this.fpsCount++;
+    if (this.fpsAcc >= 500) {
+      this.fps = Math.round((this.fpsCount * 1000) / this.fpsAcc);
+      this.fpsAcc = 0;
+      this.fpsCount = 0;
+    }
+  }
+
+  resetFrameStats(): void {
+    this.frameN = 0;
+    this.frameHead = 0;
+  }
+
+  frameStats(): { avgMs: number; p5Ms: number; p95Ms: number; fps: number; samples: number } {
+    const n = this.frameN;
+    if (n === 0) return { avgMs: 0, p5Ms: 0, p95Ms: 0, fps: 0, samples: 0 };
+    const arr = Array.from(this.frameMs.subarray(0, n)).sort((a, b) => a - b);
+    let sum = 0;
+    for (const v of arr) sum += v;
+    const avg = sum / n;
+    const pick = (q: number) => arr[Math.min(n - 1, Math.max(0, Math.floor(q * (n - 1))))]!;
+    return { avgMs: avg, p5Ms: pick(0.05), p95Ms: pick(0.95), fps: avg > 0 ? 1000 / avg : 0, samples: n };
+  }
+
+  scoreRows(): ScoreRow[] {
+    return this.net.matchPlayers().map(p => ({ name: p.name, kills: p.kills, deaths: p.deaths, local: p.id === this.net.localId, alive: p.alive }));
+  }
+
+  start(): void {
+    this.lastT = performance.now();
+    const loop = (t: number) => {
+      requestAnimationFrame(loop);
+      this.tick(t);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  private tick(t: number): void {
+    const rawMs = t - this.lastT;
+    this.lastT = t;
+    if (rawMs > 0) {
+      this.recordFrame(rawMs);
+      if (this.map) this.adaptScale(rawMs);
+    }
+    const dt = Math.min(0.1, Math.max(0, rawMs / 1000));
+    this.time += dt;
+    this.syncWeapon();
+    const me = this.net.me;
+    const active = !!this.map && !!me && me.alive && this.spawned && me.matchId !== 0;
+    if (active) {
+      this.acc += dt;
+      let steps = 0;
+      while (this.acc >= SIM_DT && steps < 6) {
+        this.simStep();
+        this.acc -= SIM_DT;
+        steps++;
+      }
+      if (steps === 6) this.acc = 0;
+      this.sendAcc += dt;
+      if (this.sendAcc >= 1 / POSE_SEND_HZ) {
+        this.sendAcc = 0;
+        this.sendPose();
+      }
+      if (this.reloadUntil !== 0 && this.reloadUntil <= performance.now()) {
+        this.reloadUntil = 0;
+        this.ammo = this.stats.magSize;
+      }
+      if (this.triggerPulled || (this.triggerHeld && this.stats.auto)) {
+        this.triggerPulled = false;
+        void this.fireOnce();
+      }
+    } else {
+      this.acc = 0;
+      this.triggerPulled = false;
+    }
+    const targetEye = this.move.pos.y + eyeHeight(this.move.crouch);
+    this.eyeY += (targetEye - this.eyeY) * Math.min(1, dt * 14);
+    if (Math.abs(targetEye - this.eyeY) > 1.5) this.eyeY = targetEye;
+    this.camera.position.set(this.move.pos.x, this.eyeY, this.move.pos.z);
+    this.camera.rotation.set(this.move.pitch, this.move.yaw, 0);
+    if (this.map?.sky) this.map.sky.position.copy(this.camera.position);
+    this.updateRemotes();
+    this.updateProjectiles();
+    this.fx.update(dt);
+    const moving = active && (this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD')) ? 1 : 0;
+    this.viewmodel.update(dt, moving);
+    if (me) {
+      this.hud.setHp(me.alive ? me.hp : 0);
+      this.hud.setKills(me.kills);
+      const w = this.currentWeapon();
+      this.hud.setAmmo(this.ammo, this.stats.magSize, this.reloading, w?.name ?? this.stats.name);
+      if (!me.alive && me.matchId !== 0) {
+        const left = Math.max(0, (me.respawnAtMs - this.net.clock.toServer(performance.now())) / 1000);
+        this.hud.setDeath(true, `respawn in ${left.toFixed(1)} s`);
+      } else {
+        this.hud.setDeath(false, '');
+      }
+    }
+    this.boardAcc += dt;
+    if (this.boardAcc > 0.2) {
+      this.boardAcc = 0;
+      this.hud.setBoard(this.scoreRows());
+      this.hud.setNet(`${Math.round(this.net.rtt)} MS  ${this.fps} FPS`);
+    }
+    this.hud.update(dt, performance.now());
+    this.render();
+  }
+
+  private render(): void {
+    const r = this.renderer;
+    r.info.autoReset = false;
+    r.info.reset();
+    if (this.map) {
+      if (this.post) this.post.render(this.time, this.hud.flash);
+      else {
+        r.setRenderTarget(null);
+        r.render(this.scene, this.camera);
+      }
+      const prevAuto = r.autoClear;
+      const prevTm = r.toneMapping;
+      r.autoClear = false;
+      r.toneMapping = NoToneMapping;
+      r.clearDepth();
+      if (this.net.me?.alive) r.render(this.viewmodel.scene, this.viewmodel.camera);
+      r.autoClear = prevAuto;
+      r.toneMapping = prevTm;
+    } else {
+      r.setClearColor(0x0b0d12, 1);
+      r.clear();
+    }
+  }
+
+  dispose(): void {
+    this.post?.dispose();
+    this.map?.dispose();
+    for (const a of this.avatars.values()) a.dispose(this.scene);
+    this.avatars.clear();
+    this.scene.remove(this.camera);
+    this.camera.children.length = 0;
+  }
+}

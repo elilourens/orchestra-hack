@@ -152,6 +152,8 @@ export interface FalCallOptions extends Img3dOptions {
   key: string;
   model: string;
   baseUrl: string;
+  restUrl?: string;
+  upload?: boolean;
   timeoutMs: number;
   pollMs: number;
   retries: number;
@@ -208,6 +210,48 @@ export async function downloadGlb(url: string, f: typeof fetch, signal: AbortSig
   return buf;
 }
 
+export const DEFAULT_FAL_QUEUE_URL = 'https://queue.fal.run';
+export const DEFAULT_FAL_REST_URL = 'https://rest.fal.ai';
+
+function extensionOf(mime: string): string {
+  if (mime === 'image/jpeg') return 'jpg';
+  if (mime === 'image/webp') return 'webp';
+  return 'png';
+}
+
+export interface FalUploadOptions {
+  key: string;
+  restUrl: string;
+  signal: AbortSignal;
+  fetch?: typeof fetch;
+}
+
+export async function falUpload(file: { mime: string; data: Uint8Array }, o: FalUploadOptions): Promise<string> {
+  const f = o.fetch ?? fetch;
+  const rest = o.restUrl.replace(/\/+$/, '');
+  const res = await f(`${rest}/storage/upload/initiate?storage_type=fal-cdn-v3`, {
+    method: 'POST',
+    headers: { authorization: `Key ${o.key}`, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ content_type: file.mime, file_name: `concept.${extensionOf(file.mime)}` }),
+    signal: o.signal,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new FalError(`fal storage initiate: HTTP ${res.status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`, res.status === 429 || res.status >= 500, res.status);
+  let body: Obj;
+  try {
+    body = obj(JSON.parse(text));
+  } catch {
+    throw new FalError('fal storage initiate: response is not JSON');
+  }
+  const uploadUrl = typeof body.upload_url === 'string' ? body.upload_url : '';
+  const fileUrl = typeof body.file_url === 'string' ? body.file_url : '';
+  if (!uploadUrl.startsWith('https://') || !fileUrl.startsWith('https://')) throw new FalError('fal storage initiate: no https upload_url / file_url in the response');
+  const put = await f(uploadUrl, { method: 'PUT', headers: { 'content-type': file.mime }, body: Buffer.from(file.data), signal: o.signal });
+  if (!put.ok) throw new FalError(`fal storage upload: HTTP ${put.status}`, put.status >= 500, put.status);
+  await put.arrayBuffer().catch(() => undefined);
+  return fileUrl;
+}
+
 export async function falImageTo3D(image: { mime: string; data: Uint8Array }, o: FalCallOptions): Promise<FalResult> {
   const f = o.fetch ?? fetch;
   const ep = resolveFalEndpoint(o.model);
@@ -215,8 +259,17 @@ export async function falImageTo3D(image: { mime: string; data: Uint8Array }, o:
   const origin = new URL(base).origin;
   const headers = { authorization: `Key ${o.key}`, 'content-type': 'application/json', accept: 'application/json' };
   const t0 = Date.now();
-  const dataUri = `data:${image.mime};base64,${Buffer.from(image.data).toString('base64')}`;
-  const input = ep.input(dataUri, o);
+  let imageUrl = `data:${image.mime};base64,${Buffer.from(image.data).toString('base64')}`;
+  if (o.upload !== false) {
+    try {
+      imageUrl = await falUpload(image, { key: o.key, restUrl: o.restUrl ?? DEFAULT_FAL_REST_URL, signal: o.signal, fetch: f });
+      o.log(`img3d: concept image uploaded to fal storage (${image.data.length} bytes)`);
+    } catch (e) {
+      if (o.signal.aborted) throw e;
+      o.log(`img3d: fal storage upload failed (${scrub(String((e as Error)?.message ?? e), o.key)}); sending the image inline`);
+    }
+  }
+  const input = ep.input(imageUrl, o);
   const sameOrigin = (u: unknown, fallback: string): string => (typeof u === 'string' && u.startsWith(`${origin}/`) ? u : fallback);
   const call = async (url: string, init: RequestInit): Promise<Obj> => {
     const res = await f(url, { ...init, headers, signal: o.signal });

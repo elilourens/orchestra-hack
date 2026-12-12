@@ -1,0 +1,7 @@
+{
+  "default": "corgi-horror",
+  "order": [
+    "corgi-horror",
+    "corgi-cafe"
+  ]
+}

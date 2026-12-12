@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRI_BUDGET_MAX, clampWeapon, weaponsEqual } from '@oh/shared';
 import { kitGenerator } from '../src/kit/index.ts';
 import { primitivesGenerator } from '../src/generators/primitives.ts';
@@ -10,12 +10,18 @@ import { normalizeGlb } from '../src/img3d/normalize.ts';
 import { MemoryCostLog } from '../src/costlog.ts';
 import { glbJsonChunk } from '../src/geometry/glb.ts';
 import type { WeaponGenerator } from '../src/types.ts';
-import { hasDate, parseGlb, testCtx, testEnv } from './helpers.ts';
+import { blockNetwork, hasDate, parseGlb, testCtx, testEnv } from './helpers.ts';
+
+let restoreNetwork: () => void = () => undefined;
+beforeAll(() => {
+  restoreNetwork = blockNetwork();
+});
+afterAll(() => restoreNetwork());
 
 const PROMPTS = ['frost wyvern crossbow', 'steampunk crocodile revolver', 'heavy futuristic plasma minigun', 'goblin rocket launcher', 'scrap sniper rifle', 'pirate blunderbuss', 'neon smg'];
 
-async function check(gen: WeaponGenerator, prompt: string, withConcept = false) {
-  const env = testEnv({ FORGE_IMG3D: 'fal' });
+async function check(gen: WeaponGenerator, prompt: string, withConcept = false, vars: Record<string, string> = {}) {
+  const env = testEnv(vars);
   const ctx = testCtx(env);
   if (withConcept) ctx.concept = await generateConcept(prompt, { env, mock: true, signal: ctx.signal, costs: ctx.costs, log: ctx.log });
   const w = await gen.generate(prompt, ctx);
@@ -66,7 +72,7 @@ describe('mock generation', () => {
   it('img3d mock decimates a dense raw mesh into the 5k-10k budget', async () => {
     const raw = await parseGlb(await mockRawMesh('frost wyvern crossbow'));
     expect(raw.tris).toBeGreaterThan(TRI_BUDGET_MAX);
-    const { w } = await check(img3dGenerator, 'frost wyvern crossbow', true);
+    const { w } = await check(img3dGenerator, 'frost wyvern crossbow', true, { FORGE_IMG3D: 'fal' });
     expect(w.tris).toBeGreaterThanOrEqual(5000);
     expect(w.conceptUsed).toBe(true);
     expect(w.fit!.ok).toBe(true);
@@ -74,7 +80,7 @@ describe('mock generation', () => {
 
   it('img3d refuses to run without a concept image', async () => {
     await expect(img3dGenerator.generate('plasma rifle', testCtx(testEnv({ FORGE_IMG3D: 'fal' })))).rejects.toThrow(/concept/);
-    await expect(img3dGenerator.generate('plasma rifle', testCtx(testEnv()))).rejects.toThrow(/off/);
+    await expect(img3dGenerator.generate('plasma rifle', testCtx(testEnv()))).rejects.toThrow(/FORGE_IMG3D=fal/);
   });
 
   it('normalizes a sideways raw mesh to -Z forward with the grip at the origin', async () => {

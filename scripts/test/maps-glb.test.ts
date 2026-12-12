@@ -44,7 +44,7 @@ describe.each(ids)('shipped map %s', id => {
   it('has valid spawns, teleports and a clear duel line between spawns 0 and 1', async () => {
     const three = await loadWithThree(bytes);
     const soup = buildCollisionSoup(three.gltf.scene, manifest.collision);
-    const bvh = buildBVH(soup.positions);
+    const bvh = buildBVH(soup.positions, soup.solids);
     const res = validateLayout(manifest, bvh, manifest.occluders);
     expect(res.errors).toEqual([]);
     expect(manifest.occluders.length).toBeGreaterThan(20);
