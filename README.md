@@ -20,6 +20,8 @@ pnpm exec playwright install chromium
 | `pnpm dev` | Starts a local SpacetimeDB (port 3000 or a free one, data in `.cache/spacetime`), publishes the module, starts the forge and the Vite client. Ctrl+C stops all of it. `pnpm dev --mock` runs the forge in mock mode, `pnpm dev --clear` wipes the local database, `pnpm dev --host 0.0.0.0` listens on all interfaces |
 | `pnpm check` | Guard, map sync, typecheck, lint and unit tests |
 | `pnpm e2e` | Full end-to-end run with two headless Chromium players on both maps plus a forged weapon. Output goes to `E2E_OUT` (default `~/orchestra-hack-e2e`) |
+| `pnpm e2e:range` | Builds the client, serves the forge starter library in mock mode and fires every starter weapon in the weapon test range, checking each floating damage number against the shared hit formula and the predicted expected damage. Screenshots and `e2e-range.json` go to `E2E_OUT/range` |
+| `pnpm balance:sim` | Simulates TTK for every preset, starter and forge library weapon plus 3000 randomized forged weapons with perfect, 60% and 35% accuracy at 5, 10, 25 and 50 m, prints a table, writes JSON to `E2E_OUT/balance` and fails on any weapon outside its archetype envelope (`--seed`, `--count`) |
 | `pnpm guard` | Fails on any code comment, date, date-like file name, or secret in tracked files, including the JSON chunk of every GLB |
 | `pnpm maps:import <dir> <id>` | Imports a published map folder (one GLB plus CREDITS) into `maps/<id>/` |
 | `pnpm maps:build [id...]` | Re-optimises map GLBs and regenerates occluders |
@@ -81,6 +83,12 @@ What is mocked or off:
 - `FORGE_MOCK=1` mocks every external call (the kit generator still goes live when a key exists unless `FORGE_KIT_LIVE=0`).
 
 Starter weapons: three presets plus the five Blender weapons (`client/public/weapons/`), seeded by the server with clamped stats. The forge also serves a larger starter library (18 weapons, 5 characters) at `GET /api/forge/starter`.
+
+## Balance and weapon range
+
+`shared/src/balance/` holds the stats table: nine archetypes (pistol, smg, rifle, heavy, shotgun, sniper, crossbow, launcher, energy) derived from the weapon class plus name keywords, each with reference stats, recoil and stance spread handling and a TTK envelope (perfect-aim body TTK against 100 HP at the reference range, ceilings at range, a DPS cap). Derived metrics (expected shot damage from the real spread and hit geometry, shots to kill, TTK at range against players and zombie waves, DPS) live next to it. `clampWeapon` fits every weapon into its envelope by trading damage against fire rate, so the server and the forge share one balance.
+
+The weapon test range is `range.html`, also reached with `?range=1` on the game pages, `window.corgiRange.open()`, or the menu's Test range entry. It runs solo without a server: dummies at the 10, 25 and 50 m markers with head zones, moving rail targets, a dummy zombie with wave HP and speed, hit markers and damage numbers, a weapon rack with presets, starters, the forge library and locally kept forged weapons, and predicted against measured TTK and DPS. Keys: Q/E or 1-9 switch weapons, Z zombie wave, V zombie on or off, X reset targets, B back to the menu.
 
 ## End-to-end test
 

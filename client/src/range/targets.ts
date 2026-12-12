@@ -28,6 +28,7 @@ const RESPAWN_S = 1.2;
 const REACH = 1.6;
 
 const bodyTop = headCenterY(false) - HEAD_RADIUS - BODY_RADIUS * 0.5;
+const WHITE = new Color(1, 1, 1);
 
 function material(color: number, emissive = 0x000000): MeshStandardMaterial {
   return new MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, emissive });
@@ -204,8 +205,8 @@ export class Target {
     if (this.flashT > 0) {
       this.flashT -= dt;
       const k = Math.max(0, this.flashT / 0.12);
-      this.bodyMat.color.copy(this.baseBody).lerp(new Color(1, 1, 1), k * 0.6);
-      this.headMat.color.copy(this.baseHead).lerp(new Color(1, 1, 1), k * 0.6);
+      this.bodyMat.color.copy(this.baseBody).lerp(WHITE, k * 0.6);
+      this.headMat.color.copy(this.baseHead).lerp(WHITE, k * 0.6);
     }
     const f = this.maxHp > 0 ? this.hp / this.maxHp : 0;
     this.hpFill.scale.x = Math.max(0.001, f);
