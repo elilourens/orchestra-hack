@@ -1,4 +1,4 @@
-import type { FitReport, GeneratorId, GeneratorStatus, WeaponAttach } from '@oh/shared';
+import type { AssetKind, FitReport, ForgeStage, GeneratorId, GeneratorStatus, WeaponAttach } from '@oh/shared';
 import type { ForgeEnv } from './env.ts';
 
 export interface ConceptImage {
@@ -33,6 +33,8 @@ export interface GeneratorContext {
   signal: AbortSignal;
   concept: ConceptImage | null;
   costs: CostLog;
+  kind?: AssetKind;
+  stage?: (stage: ForgeStage, message: string, round?: number) => void;
 }
 
 export interface GeneratedWeapon {
@@ -44,6 +46,9 @@ export interface GeneratedWeapon {
   mode: 'live' | 'mock';
   costUsd: number;
   conceptUsed: boolean;
+  name?: string;
+  height?: number;
+  sockets?: Record<string, [number, number, number]>;
 }
 
 export type ConceptNeed = 'required' | 'optional' | 'none';
@@ -51,6 +56,8 @@ export type ConceptNeed = 'required' | 'optional' | 'none';
 export interface WeaponGenerator {
   id: GeneratorId;
   concept: ConceptNeed;
-  status(env: ForgeEnv, mock: boolean): GeneratorStatus;
+  kinds?: readonly AssetKind[];
+  cacheVariant?(env: ForgeEnv, kind: AssetKind): string;
+  status(env: ForgeEnv, mock: boolean, kind?: AssetKind): GeneratorStatus;
   generate(prompt: string, ctx: GeneratorContext): Promise<GeneratedWeapon>;
 }

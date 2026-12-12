@@ -1,0 +1,54 @@
+{
+  "slug": "fal-plasma-minigun",
+  "kind": "weapon",
+  "name": "Ember Gatling",
+  "prompt": "a heavy futuristic plasma minigun with orange power cells",
+  "generator": "img3d-fal",
+  "model": "meshy/t2.5/image-to-3d",
+  "credit": "Generated with fal.ai Meshy T2.5 from a project concept image in the fal3d bake-off, baked to one 1024 px atlas in Blender. Used under the provider's output terms; no other third-party assets.",
+  "keywords": [
+    "minigun",
+    "gatling",
+    "plasma",
+    "heavy",
+    "chaingun"
+  ],
+  "tris": 7754,
+  "bytes": 315796,
+  "size": [
+    0.2539,
+    0.3804,
+    1
+  ],
+  "attach": {
+    "grip": [
+      0,
+      0,
+      0
+    ],
+    "muzzle": [
+      -0.0044,
+      -0.0406,
+      -0.5182
+    ]
+  },
+  "stats": {
+    "name": "Ember Gatling",
+    "weaponClass": "rifle",
+    "fireMode": "hitscan",
+    "auto": true,
+    "damage": 20,
+    "pellets": 1,
+    "headMult": 1.8,
+    "rpm": 207,
+    "magSize": 28,
+    "reloadMs": 2203,
+    "range": 128,
+    "falloffStart": 35,
+    "falloffMin": 0.65,
+    "spreadDeg": 1,
+    "projectileSpeed": 0,
+    "splashRadius": 0,
+    "moveMult": 1
+  }
+}

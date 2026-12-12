@@ -38,7 +38,7 @@ describe('forge HTTP API', () => {
     const by = Object.fromEntries(h.generators.map(g => [g.id, g]));
     expect(by.kit).toMatchObject({ available: true, mode: 'mock' });
     expect(by.primitives).toMatchObject({ available: true });
-    expect(by.bpy).toMatchObject({ available: false, mode: 'off' });
+    expect(by.bpy).toMatchObject({ available: true, mode: 'mock' });
     expect(by['img3d-fal']).toMatchObject({ available: false, mode: 'off', reason: 'set FORGE_IMG3D=fal to enable' });
     expect(JSON.stringify(h)).not.toContain(FAKE_FAL);
   });
@@ -71,7 +71,7 @@ describe('forge HTTP API', () => {
       .trim()
       .split('\n')
       .map(l => JSON.parse(l) as ForgeEvent);
-    expect(events[0]).toEqual({ type: 'status', message: 'accepted' });
+    expect(events[0]).toEqual({ type: 'status', message: 'accepted', stage: 'accepted' });
     expect(events.filter(e => e.type === 'status').length).toBeGreaterThan(1);
     const done = events.at(-1)!;
     expect(done.type).toBe('done');

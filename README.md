@@ -57,7 +57,7 @@ Movement is predicted on the client and validated on the server (speed, bounds, 
 
 ## Forge and weapons
 
-`kit` is the default generator: Claude assembles weapons from a CC0 part kit, then an automatic fit check verifies attachment, grip and muzzle placement, bounds, scale and triangle budget, and floating parts are snapped to their nearest parent. It runs live when `ANTHROPIC_API_KEY` is in `${PW_ENV_DIR:-~/.config/prompt-wars}/forge.env`, otherwise from templates. Kit part meshes come from `KIT_DIR` when set, otherwise proxy geometry is built from each part's manifest bounds. `primitives` is the always-available fallback.
+`bpy` is the default generator when Blender 4.2 is installed (`BLENDER_BIN`): Claude (`claude-opus-5-5`) writes a Blender script against the forge kit, Blender runs it headless in a sandbox, bakes one atlas and exports a GLB, and automatic checks, renders and a cheap judge drive up to two revision rounds. It also makes cosmetic player characters (`POST /api/forge/character`). Without Blender, `kit` is the default: Claude assembles weapons from a CC0 part kit, then an automatic fit check verifies attachment, grip and muzzle placement, bounds, scale and triangle budget, and floating parts are snapped to their nearest parent. It runs live when `ANTHROPIC_API_KEY` is in `${PW_ENV_DIR:-~/.config/prompt-wars}/forge.env`, otherwise from templates. Kit part meshes come from `KIT_DIR` when set, otherwise proxy geometry is built from each part's manifest bounds. `primitives` is the always-available fallback.
 
 Generator interface (`forge/src/types.ts`):
 
@@ -65,21 +65,22 @@ Generator interface (`forge/src/types.ts`):
 export interface WeaponGenerator {
   id: GeneratorId;
   concept: 'required' | 'optional' | 'none';
-  status(env: ForgeEnv, mock: boolean): GeneratorStatus;
+  kinds?: readonly ('weapon' | 'character')[];
+  status(env: ForgeEnv, mock: boolean, kind?: 'weapon' | 'character'): GeneratorStatus;
   generate(prompt: string, ctx: GeneratorContext): Promise<GeneratedWeapon>;
 }
 ```
 
-A generator returns a GLB (origin at the grip, muzzle toward -Z, 5 to 10k triangles, flat materials), raw stats that the shared balance code clamps, attach points and an optional fit report.
+A generator returns a GLB (origin at the grip, muzzle toward -Z, under 10k triangles, flat materials or one baked atlas, possibly meshopt-compressed), raw stats that the shared balance code clamps, attach points and an optional fit report.
 
 What is mocked or off:
 
-- `img3d-fal` is off unless `FORGE_IMG3D=fal`. The real fal client is implemented and works with `FAL_KEY` in forge.env; tests use a mock transport.
+- `img3d-fal` is off unless `FORGE_IMG3D=fal`. Its default model is fal Hyper3D Rodin Gen-2.5 fast through the bake-off's `falMesh` module; it needs `FAL_KEY` in forge.env and a concept image; tests use a mock transport.
 - Concept images need an OpenAI key in forge.env. Without one the concept step is skipped (mock image in mock mode).
-- `bpy` is a slot that reports itself unavailable until `FORGE_BPY_CMD` is set. The command gets `{"prompt", "triBudget"}` as JSON on stdin and prints `{"glbPath", "stats", "attach"}` as JSON on stdout.
+- `bpy` is live with `BLENDER_BIN` and `ANTHROPIC_API_KEY`; under `FORGE_MOCK=1` it returns starter-library GLBs instantly. Details in `forge/README.md`.
 - `FORGE_MOCK=1` mocks every external call (the kit generator still goes live when a key exists unless `FORGE_KIT_LIVE=0`).
 
-Starter weapons: three presets plus the five Blender weapons (`client/public/weapons/`), seeded by the server with clamped stats.
+Starter weapons: three presets plus the five Blender weapons (`client/public/weapons/`), seeded by the server with clamped stats. The forge also serves a larger starter library (18 weapons, 5 characters) at `GET /api/forge/starter`.
 
 ## End-to-end test
 

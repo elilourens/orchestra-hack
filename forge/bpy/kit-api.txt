@@ -1,0 +1,142 @@
+kit: a small part library for generated Blender 4.2 asset scripts (weapons and characters).
+
+Conventions (all functions):
+  * Units are metres. +Y = forward (muzzle / business end), +Z = up, +X = the weapon's right side.
+  * loc=(x, y, z) is the part centre, rot=(rx, ry, rz) is an extra Euler rotation in DEGREES applied last.
+  * axis= 'X' | 'Y' | 'Z' | '-X' | '-Y' | '-Z' or any (x, y, z) direction vector: the long axis of round parts.
+  * Colours: (r, g, b) floats in sRGB 0..1 or '#rrggbb' strings.
+  * Every function returns the new object (or a list of objects). Objects can be moved afterwards with
+    obj.location / obj.rotation_euler like normal Blender objects.
+  * Modifiers (bevel, mirror, subsurf ...) are applied automatically by the runner; you never export or render.
+  * The script runs in a sandbox: only bpy, bmesh, math, random, mathutils, itertools, functools, collections, colorsys and numpy can be imported; no file, network or system access.
+
+col(c)
+    Colour helper: '#rrggbb' or (r,g,b) sRGB 0..1 -> linear RGBA tuple for shader sockets.
+material(name='mat', color=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, wear=0.0, edge_color=None, edge_metallic=None, dirt=0.3, dirt_color=(0.12, 0.1, 0.08), grunge=0.15, grain=0.0, grain_color=None, emission=None, emission_strength=0.0, edge_width=0.012)
+    General procedural PBR material (Principled BSDF) that bakes cleanly.
+    wear: 0..1 edge highlight / chipped-edge amount (edges get edge_color, e.g. bare metal under paint).
+    dirt: 0..1 cavity grime by ambient occlusion (dirt_color). grunge: 0..1 hand-painted noise variation.
+    grain: 0..1 stretched wood-grain style streaks (grain_color). emission: colour that glows (+emission_strength).
+    edge_width: edge-detection radius in metres (bigger = wider worn edges).
+mat_metal(color=(0.55, 0.56, 0.6), rough=0.4, wear=0.5, dirt=0.5)
+    Bare / gunmetal metal with bright worn edges and grime.
+mat_paint(color=(0.6, 0.15, 0.1), wear=0.5, dirt=0.4, metal_under=(0.7, 0.7, 0.72), rough=0.55)
+    Painted metal: coloured paint, edges chipped to bare metal (metal_under).
+mat_brass(color=(0.78, 0.6, 0.25), wear=0.4, dirt=0.5)
+    Brass / bronze / gold metal.
+mat_wood(color=(0.45, 0.25, 0.12), dirt=0.4)
+    Wood with grain streaks (grain runs along Y).
+mat_leather(color=(0.35, 0.2, 0.12), dirt=0.4)
+    Leather / straps / grip wrap.
+mat_bone(color=(0.86, 0.8, 0.64), dirt=0.6)
+    Bone / ivory / teeth with brown cavity grime.
+mat_rubber(color=(0.08, 0.08, 0.09))
+    Dark rubber / plastic.
+mat_cloth(color=(0.5, 0.42, 0.3), dirt=0.4)
+    Cloth / bandage / rope.
+mat_glow(color=(1.0, 0.5, 0.1), strength=2.5)
+    Self-lit emissive surface (power cells, energy, runes, eyes, lenses).
+mat_crystal(color=(0.55, 0.85, 1.0), glow=0.6)
+    Ice / crystal / gem: pale bright edges plus a soft inner glow (no transparency, bakes to opaque).
+bevel(obj, width=0.005, segments=1, angle=40)
+    Add a bevel to an existing object (chamfered hard edges, PS2 style: segments 1-2).
+box(size=(0.1, 0.1, 0.1), loc=(0, 0, 0), rot=(0, 0, 0), mat=None, bevel=0.0, segments=1, name='box')
+    Axis-aligned box of full size (sx, sy, sz); optional bevel width (m) on its edges.
+bevel_box(size=(0.1, 0.1, 0.1), loc=(0, 0, 0), rot=(0, 0, 0), mat=None, bevel=0.006, segments=2, name='bbox')
+    Box with chamfered edges (default bevel 6 mm, 2 segments).
+taper_box(size=(0.1, 0.1, 0.1), end_scale=(0.5, 0.5), axis='Y', end_shift=(0.0, 0.0), loc=(0, 0, 0), rot=(0, 0, 0), mat=None, bevel=0.0, name='taper')
+    Box whose +axis end face is scaled by end_scale and shifted by end_shift (wedges, blades, stocks, snouts).
+    For axis 'Y' the end face lies at +Y and end_scale/end_shift apply to its (x, z); 'X' -> (y, z); 'Z' -> (x, y).
+    end_scale=(1, 0) makes a sharp wedge edge.
+cyl(radius=0.05, depth=0.2, loc=(0, 0, 0), rot=(0, 0, 0), axis='Y', verts=16, mat=None, r2=None, bevel=0.0, name='cyl')
+    Cylinder (or truncated cone if r2 is given) of length `depth` centred on loc, along `axis`.
+cone(r1=0.05, r2=0.0, depth=0.1, loc=(0, 0, 0), rot=(0, 0, 0), axis='Y', verts=12, mat=None, name='cone')
+    Cone / frustum centred on loc: radius r1 at the -axis end, r2 at the +axis end.
+sphere(radius=0.05, loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), segments=12, rings=8, mat=None, name='sphere')
+    UV sphere (scale for ellipsoids). Low segment counts look faceted (PS2 style).
+ico(radius=0.05, loc=(0, 0, 0), rot=(0, 0, 0), subdiv=1, scale=(1, 1, 1), mat=None, name='ico')
+    Icosphere (faceted gem / orb / rock). subdiv 1 = 80 tris, 2 = 320.
+lathe(profile, axis='Y', segments=16, loc=(0, 0, 0), rot=(0, 0, 0), mat=None, closed=False, cap=True, name='lathe')
+    Screw/lathe a profile around `axis`. profile = [(radius, h), ...] with h measured along the axis from loc.
+    Points with radius 0 become poles. closed=True joins the last point back to the first (hollow rings, tubes).
+    Great for barrels, muzzles, knobs, pommels, vases, bells, staff heads.
+extrude_profile(points, thickness=0.02, loc=(0, 0, 0), rot=(0, 0, 0), plane='YZ', mat=None, bevel=0.0, name='plate')
+    Extrude a 2-D outline (list of (a, b) points, concave OK, no self-intersections) into a slab.
+    plane 'YZ': points are (y, z) side-profile coords, slab thickness along X (stocks, grips, blades, receivers,
+    hammer heads, crossbow limbs seen from the side). 'XY': (x, y) top-view outline, thickness along Z.
+    'XZ': (x, z) front-view outline, thickness along Y. Centred on loc.
+tube(points, radius=0.01, verts=8, smooth=True, radii=None, mat=None, caps=True, name='tube')
+    Sweep a round tube through 3-D points (cables, hoses, pipes, bow limbs, handles, horns, tails).
+    smooth=True makes a smooth bezier through the points; radii=[...] per-point radius multipliers (taper).
+cable(points, radius=0.008, sag=0.0, verts=6, mat=None, name='cable')
+    Hanging cable/hose through points; sag (m) droops each span downward (-Z).
+ring(radius=0.05, width=0.02, thickness=0.006, loc=(0, 0, 0), rot=(0, 0, 0), axis='Y', verts=16, mat=None, name='ring')
+    Flat band / collar / strap around an axis: inner radius `radius`, band `width` along the axis.
+torus(major=0.05, minor=0.01, loc=(0, 0, 0), rot=(0, 0, 0), axis='Y', verts=16, minor_verts=6, mat=None, name='torus')
+    Torus (rings, loops, trigger guards seen as round, halos) around axis.
+barrel(length=0.4, radius=0.02, loc=(0, 0, 0), rot=(0, 0, 0), axis='Y', bore=0.6, verts=12, muzzle=0.0, mat=None, name='barrel')
+    Gun barrel centred on loc along axis, with a dark bore hole at the +axis end (bore = hole radius fraction).
+    muzzle > 0 adds a flared muzzle ring (fraction of radius).
+barrel_cluster(n=6, cluster_radius=0.05, barrel_radius=0.018, length=0.6, loc=(0, 0, 0), axis='Y', mat=None, plate_mat=None, plates=(0.12, 0.88), verts=10, name='cluster')
+    Rotary (gatling/minigun) barrel cluster: n barrels around a spindle plus clamp plates at the given
+    fractions of the length. Returns a list of objects.
+grip(height=0.12, depth=0.045, width=0.034, angle=15, loc=(0, 0, 0), rot=(0, 0, 0), grooves=3, mat=None, bevel=0.004, name='grip')
+    Pistol grip hanging DOWN (-Z) from loc (its top centre), raked back by `angle` degrees, finger grooves on the
+    front (+Y) edge. Extruded along X by `width`.
+scope(length=0.2, radius=0.018, loc=(0, 0, 0), axis='Y', mat=None, lens_mat=None, mounts=True, name='scope')
+    Telescopic sight: tube with bells and glowing lenses, plus two mount blocks below it. Returns list.
+canister(radius=0.02, length=0.08, loc=(0, 0, 0), axis='Y', glow_mat=None, cap_mat=None, verts=10, name='cell')
+    Power cell / vial: glowing core with metal end caps. Returns list.
+rivet_ring(radius=0.05, count=8, loc=(0, 0, 0), axis='Y', size=0.005, mat=None, name='rivet')
+    Ring of small round rivets/bolt heads around an axis. Returns list.
+rivet_line(start, end, count=5, size=0.005, mat=None, name='rivet')
+    Row of rivets from start to end (inclusive). Returns list.
+spike(base_radius=0.01, length=0.05, loc=(0, 0, 0), direction=(0, 0, 1), sides=6, mat=None, name='spike')
+    Cone with its base centred at loc pointing along `direction` (spikes, teeth, claws, horns, arrow tips).
+teeth_row(start, end, count=6, size=0.012, direction=(0, 0, -1), mat=None, name='tooth')
+    Row of spikes/teeth evenly from start to end, all pointing along direction. Returns list.
+crystal(length=0.15, radius=0.025, loc=(0, 0, 0), direction=(0, 0, 1), sides=6, tip=0.3, base_tip=0.12, mat=None, name='crystal')
+    Faceted crystal shard: prism with a pointed tip, base at loc, growing along direction.
+crystal_cluster(loc=(0, 0, 0), count=5, length=0.15, radius=0.025, spread=30, direction=(0, 0, 1), seed=1, mat=None, name='crystals')
+    Cluster of crystal shards fanning out (up to `spread` degrees) around direction. Returns list.
+gear(radius=0.04, teeth=12, thickness=0.012, loc=(0, 0, 0), rot=(0, 0, 0), axis='X', tooth_depth=0.25, mat=None, name='gear')
+    Cog wheel facing along axis (thickness along axis), with a hub. Returns list [gear, hub].
+bone(length=0.2, radius=0.012, loc=(0, 0, 0), rot=(0, 0, 0), axis='Y', mat=None, name='bone')
+    Long bone with knobbly ends (handles, decorations, clubs).
+wrap(radius=0.02, length=0.1, loc=(0, 0, 0), axis='Y', turns=6, thickness=0.005, mat=None, name='wrap')
+    Spiral grip wrap / bandage / rope wound around a round handle along axis.
+vents(size=(0.06, 0.004, 0.03), count=4, gap=0.01, loc=(0, 0, 0), rot=(0, 0, 0), along='Y', mat=None, name='vent')
+    Row of thin slats (cooling fins, vents, grilles) centred on loc, repeated along an axis. Returns list.
+copy(obj, loc=None, rot=None)
+    Duplicate an object (own mesh data, modifiers kept); optional new loc / rot (degrees).
+mirror(obj, axis='X')
+    Mirrored copy across the world plane through the origin (axis 'X' mirrors left<->right). Returns the copy.
+array(obj, count=3, offset=(0, 0.05, 0))
+    Linear array: returns [obj] + (count-1) copies, each shifted by offset from the previous.
+radial(obj, count=6, axis='Y', center=(0, 0, 0))
+    Radial array around a world axis through center: returns [obj] + (count-1) rotated copies.
+boolean(target, cutter, op='DIFFERENCE')
+    Apply a boolean (op 'DIFFERENCE' | 'UNION' | 'INTERSECT') to target and delete the cutter. Use for holes,
+    slots, notches, cut-outs. Applies target's earlier modifiers too. Returns target.
+join(objs, name='joined')
+    Merge several objects into one (keeps materials). Returns the merged object.
+slice_along(obj, axis='Y', cuts=6)
+    Add evenly spaced edge loops across the object along a local axis (needed before bend/twist/taper).
+deform(obj, mode='BEND', amount=30.0, axis='Z', cuts=8)
+    Simple deform around the object's origin: mode 'BEND' | 'TWIST' (amount in degrees) or 'TAPER' | 'STRETCH'
+    (amount = factor). For BEND the object is bent around local `axis`. Adds `cuts` slices first so it bends smoothly.
+    Bend example: a straight bow limb modelled along X, deform(limb, 'BEND', 40, axis='Z') curves it.
+subsurf(obj, levels=1)
+    Catmull-Clark smoothing (rounds blocky shapes; multiplies triangles x4 per level, use sparingly).
+solidify(obj, thickness=0.005)
+    Give a flat sheet/curve surface a thickness.
+flat(obj)
+    Keep this object fully faceted (no smooth shading).
+panel_lines(obj, axis='Y', count=3, positions=None, width=0.005, grow=0.0015, mat=None)
+    Thin dark recessed-looking seam bands hugging an object's surface, across the given axis (world).
+    positions: fractions 0..1 along the object's extent (default evenly spaced). Returns list of band objects.
+socket(name, loc)
+    Mark an attachment point in world coordinates (metres, same axes as above). Weapons: socket('grip', loc) where the
+    shooting hand holds it (normally the origin) and socket('muzzle', loc) at the business end where shots or swings leave
+    (the barrel tip, the hammer face, the staff orb, the crossbow bolt tip). Characters: socket('hand_r', loc) in the right
+    palm and socket('head', loc) at the centre of the head. Missing sockets are estimated automatically.

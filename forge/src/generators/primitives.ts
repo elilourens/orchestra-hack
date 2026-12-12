@@ -8,6 +8,7 @@ import { box, chamferBox, cone, cylinder, cylinderZ, taperedBox, torus } from '.
 import { type FitPart, runFit } from '../kit/fit.ts';
 import { DEFAULT_ROLE_COLORS } from '../kit/resolve.ts';
 import type { GeneratedWeapon, GeneratorContext, WeaponGenerator } from '../types.ts';
+import { primitiveCharacterOutput } from './character.ts';
 
 interface Dims {
   body: V3;
@@ -116,12 +117,13 @@ export async function generatePrimitiveWeapon(prompt: string): Promise<Generated
 export const primitivesGenerator: WeaponGenerator = {
   id: 'primitives',
   concept: 'none',
+  kinds: ['weapon', 'character'],
   status(_env: ForgeEnv, _mock: boolean): GeneratorStatus {
     return { id: 'primitives', available: true, mode: 'mock', reason: 'procedural primitives from prompt keywords (always available)' };
   },
   async generate(prompt: string, ctx: GeneratorContext): Promise<GeneratedWeapon> {
     const t0 = Date.now();
-    const out = await generatePrimitiveWeapon(prompt);
+    const out = ctx.kind === 'character' ? await primitiveCharacterOutput(prompt, true) : await generatePrimitiveWeapon(prompt);
     ctx.costs.record({ generator: 'primitives', model: 'procedural', mode: 'mock', usd: 0, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: false, ok: true });
     return out;
   },

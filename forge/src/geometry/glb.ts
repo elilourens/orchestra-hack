@@ -38,10 +38,14 @@ export interface GlbMeta {
 }
 
 export async function writeWeaponGlb(groups: readonly MaterialGroup[], meta: GlbMeta): Promise<Uint8Array> {
+  return writeMeshGlb(groups, meta.name, { grip: meta.grip, muzzle: meta.muzzle }, 'weapon');
+}
+
+export async function writeMeshGlb(groups: readonly MaterialGroup[], name: string, extras: Record<string, unknown>, label: string): Promise<Uint8Array> {
   const doc = new Document();
   doc.getRoot().getAsset().generator = GLB_GENERATOR;
   const buffer = doc.createBuffer();
-  const mesh = doc.createMesh('weapon');
+  const mesh = doc.createMesh(label);
   for (const g of groups) {
     if (g.geom.idx.length < 3) continue;
     const pbr = ROLE_PBR[g.mat.role];
@@ -59,9 +63,9 @@ export async function writeWeaponGlb(groups: readonly MaterialGroup[], meta: Glb
     const idx = doc.createAccessor().setType('SCALAR').setArray(idxArr).setBuffer(buffer);
     mesh.addPrimitive(doc.createPrimitive().setAttribute('POSITION', pos).setIndices(idx).setMaterial(mat));
   }
-  const node = doc.createNode(sanitizeNodeName(meta.name)).setMesh(mesh);
-  node.setExtras({ grip: meta.grip, muzzle: meta.muzzle });
-  const scene = doc.createScene('weapon').addChild(node);
+  const node = doc.createNode(sanitizeNodeName(name)).setMesh(mesh);
+  node.setExtras(extras);
+  const scene = doc.createScene(label).addChild(node);
   doc.getRoot().setDefaultScene(scene);
   const out = await (await getIO()).writeBinary(doc);
   return new Uint8Array(out);

@@ -51,9 +51,13 @@ describe('generator status', () => {
     expect(kitGenerator.status(noKey, true).available).toBe(true);
   });
 
-  it('bpy is off unless FORGE_BPY_CMD is set', () => {
-    expect(bpyGenerator.status(testEnv(), true)).toMatchObject({ available: false, mode: 'off' });
-    expect(bpyGenerator.status(testEnv({ FORGE_BPY_CMD: 'echo' }), true)).toMatchObject({ available: true, mode: 'live' });
+  it('bpy is mock under FORGE_MOCK and live only with Blender and an Anthropic key', () => {
+    expect(bpyGenerator.status(testEnv(), true)).toMatchObject({ available: true, mode: 'mock' });
+    expect(bpyGenerator.status(testEnv({ FORGE_MOCK: '0' }, { anthropic: FAKE }), false)).toMatchObject({ available: false, mode: 'off' });
+    expect(bpyGenerator.status(testEnv({ FORGE_MOCK: '0', BLENDER_BIN: '/does/not/exist' }, { anthropic: FAKE }), false).reason).toContain('BLENDER_BIN');
+    expect(bpyGenerator.status(testEnv({ FORGE_MOCK: '0', BLENDER_BIN: process.execPath }), false)).toMatchObject({ available: false, mode: 'off' });
+    expect(bpyGenerator.status(testEnv({ FORGE_MOCK: '0', BLENDER_BIN: process.execPath }, { anthropic: FAKE }), false)).toMatchObject({ available: true, mode: 'live' });
+    expect(bpyGenerator.status(testEnv({ FORGE_MOCK: '0', BLENDER_BIN: process.execPath, FORGE_BPY: 'off' }, { anthropic: FAKE }), false)).toMatchObject({ available: false });
   });
 
   it('img3d is off by default and only enabled with FORGE_IMG3D=fal', () => {
