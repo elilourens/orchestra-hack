@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "e2e": "node scripts/e2e.mjs",
+    "e2e:ui": "node scripts/e2e-ui.mjs",
     "check": "pnpm guard && pnpm sync && pnpm typecheck && pnpm lint && pnpm test",
     "guard": "node scripts/guard.mjs",
     "sync": "node scripts/sync-maps.mjs",

@@ -1,9 +1,24 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "node"]
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "exactOptionalPropertyTypes": false
   },
-  "include": ["src", "e2e-ui", "test", "vite.config.ts"],
-  "exclude": ["src/bindings"]
+  "include": [
+    "src",
+    "e2e-ui",
+    "test",
+    "vite.config.ts"
+  ],
+  "exclude": [
+    "src/bindings"
+  ]
 }
