@@ -67,7 +67,7 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
-      input: { main: resolve(import.meta.dirname, 'index.html'), harness: resolve(import.meta.dirname, 'harness.html'), ui: resolve(import.meta.dirname, 'ui.html'), play: resolve(import.meta.dirname, 'play.html'), range: resolve(import.meta.dirname, 'range.html') },
+      input: { main: resolve(import.meta.dirname, 'index.html'), harness: resolve(import.meta.dirname, 'harness.html'), ui: resolve(import.meta.dirname, 'ui.html'), play: resolve(import.meta.dirname, 'play.html'), range: resolve(import.meta.dirname, 'range.html'), bench: resolve(import.meta.dirname, 'bench.html') },
       output: {
         advancedChunks: {
           includeDependenciesRecursively: false,

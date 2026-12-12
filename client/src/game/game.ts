@@ -969,7 +969,7 @@ export class Game {
     if (this.map?.sky) this.map.sky.position.copy(this.camera.position);
     this.updateRemotes();
     this.updateProjectiles();
-    this.horde.update(this.net.matchZombies(), this.net.clock.toServer(performance.now()), dt);
+    this.horde.update(this.net.matchZombies(), this.net.clock.toServer(performance.now()), dt, this.camera);
     this.fx.update(dt);
     this.crates.update(dt);
     const moving = active && (this.held('forward') || this.held('back') || this.held('left') || this.held('right')) ? 1 : 0;

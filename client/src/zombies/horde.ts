@@ -1,171 +1,284 @@
-import {
-  BoxGeometry,
-  Color,
-  DynamicDrawUsage,
-  Euler,
-  InstancedMesh,
-  Matrix4,
-  MeshBasicMaterial,
-  MeshLambertMaterial,
-  Quaternion,
-  Vector3,
-  type BufferGeometry,
-  type Material,
-  type Scene,
-} from 'three';
-import { INTERP_DELAY_MS, ZOMBIE_CORPSE_MS, ZOMBIE_STATE_ATTACK, ZOMBIE_STATE_DEAD } from '@oh/shared';
+import { Frustum, Matrix4, Sphere, Vector3, type Camera, type Material, type Scene } from 'three';
+import { INTERP_DELAY_MS, ZOMBIE_STATE_ATTACK, ZOMBIE_STATE_DEAD } from '@oh/shared';
 import type { Snapshot } from '../net/interp.ts';
 import type { ZombieView } from '../net/net.ts';
+import { loadZombieAsset, type ZombieAsset } from './asset.ts';
+import { FarHorde } from './far.ts';
+import { eyeMaterial } from './look.ts';
+import { ProceduralHorde } from './procedural.ts';
+import { SkinnedPool } from './skinned.ts';
+import { newTracked, type Tracked } from './tracked.ts';
 
 export const HORDE_CAPACITY = 96;
 export const ZOMBIE_INTERP_MS = INTERP_DELAY_MS;
+export const HORDE_NEAR_MAX = 20;
+export const HORDE_NEAR_DIST = 28;
+const NEAR_HYSTERESIS = 2.5;
 
-interface Part {
-  mesh: InstancedMesh;
-  pivot: Vector3;
-  offset: Vector3;
-  kind: 'torso' | 'head' | 'armL' | 'armR' | 'legL' | 'legR' | 'eyes';
+export type HordeMode = 'auto' | 'procedural';
+export type HordeLod = 'procedural' | 'loading' | 'skinned';
+
+export interface HordeOptions {
+  mode?: HordeMode;
+  nearMax?: number;
 }
 
-const SKIN = [0x6f7d5c, 0x7d8466, 0x5e6b58, 0x8a8a70].map(c => new Color(c));
-const CLOTH = [0x3b2f2a, 0x2c3340, 0x4a2426, 0x34382c].map(c => new Color(c));
-const FLASH = new Color(0xffe0d0);
+export interface ZombiePosition {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  dead: boolean;
+}
 
-interface Anim {
-  phase: number;
-  flash: number;
-  lastX: number;
-  lastZ: number;
-  attack: number;
+function urlParam(name: string): string | null {
+  if (typeof location === 'undefined') return null;
+  return new URLSearchParams(location.search).get(name);
+}
+
+function modeFromUrl(): HordeMode {
+  return urlParam('horde') === 'procedural' ? 'procedural' : 'auto';
+}
+
+function nearFromUrl(): number | undefined {
+  const v = Number.parseInt(urlParam('hordeNear') ?? '', 10);
+  return Number.isFinite(v) ? v : undefined;
+}
+
+function byScore(a: Tracked, b: Tracked): number {
+  return a.score - b.score;
 }
 
 export class Horde {
-  private readonly parts: Part[] = [];
-  private readonly anim = new Map<string, Anim>();
-  private readonly snap: Snapshot = { t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
-  private readonly base = new Matrix4();
-  private readonly local = new Matrix4();
-  private readonly tmp = new Matrix4();
-  private readonly q = new Quaternion();
-  private readonly e = new Euler();
-  private readonly one = new Vector3(1, 1, 1);
-  private readonly v = new Vector3();
-  private readonly color = new Color();
   visible = 0;
-  readonly positions: { id: string; x: number; y: number; z: number; dead: boolean }[] = [];
+  readonly positions: ZombiePosition[] = [];
+  readonly mode: HordeMode;
+  private readonly scene: Scene;
+  private readonly nearMax: number;
+  private readonly posPool: ZombiePosition[] = [];
+  private readonly tracked = new Map<string, Tracked>();
+  private readonly spare: Tracked[] = [];
+  private readonly list: Tracked[] = [];
+  private readonly near: Tracked[] = [];
+  private readonly snap: Snapshot = { t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
+  private readonly frustum = new Frustum();
+  private readonly projView = new Matrix4();
+  private readonly camPos = new Vector3();
+  private readonly sphere = new Sphere();
+  private procedural: ProceduralHorde | null;
+  private skinned: SkinnedPool | null = null;
+  private far: FarHorde | null = null;
+  private eyes: Material | null = null;
+  private loading = false;
+  private disposed = false;
+  private frame = 0;
+  private tick = 0;
 
-  constructor(scene: Scene) {
-    const skin = new MeshLambertMaterial({ color: 0xffffff, emissive: 0x2b3a24 });
-    const cloth = new MeshLambertMaterial({ color: 0xffffff, emissive: 0x1c1814 });
-    const eyes = new MeshBasicMaterial({ color: 0xff3a1a, fog: false });
-    const add = (geo: BufferGeometry, mat: Material, kind: Part['kind'], pivot: [number, number, number], offset: [number, number, number]) => {
-      const mesh = new InstancedMesh(geo, mat, HORDE_CAPACITY);
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      mesh.name = `zombie-${kind}`;
-      if (kind !== 'eyes') {
-        for (let i = 0; i < HORDE_CAPACITY; i++) mesh.setColorAt(i, (mat === skin ? SKIN : CLOTH)[i % 4]!);
-      }
-      scene.add(mesh);
-      this.parts.push({ mesh, pivot: new Vector3(...pivot), offset: new Vector3(...offset), kind });
-    };
-    add(new BoxGeometry(0.46, 0.62, 0.26), cloth, 'torso', [0, 0.92, 0], [0, 0.31, 0]);
-    add(new BoxGeometry(0.26, 0.28, 0.26), skin, 'head', [0, 1.54, 0], [0, 0.13, 0]);
-    add(new BoxGeometry(0.12, 0.6, 0.12), skin, 'armL', [-0.31, 1.46, 0], [0, -0.28, 0]);
-    add(new BoxGeometry(0.12, 0.6, 0.12), skin, 'armR', [0.31, 1.46, 0], [0, -0.28, 0]);
-    add(new BoxGeometry(0.16, 0.9, 0.16), cloth, 'legL', [-0.12, 0.92, 0], [0, -0.45, 0]);
-    add(new BoxGeometry(0.16, 0.9, 0.16), cloth, 'legR', [0.12, 0.92, 0], [0, -0.45, 0]);
-    add(new BoxGeometry(0.17, 0.04, 0.02), eyes, 'eyes', [0, 1.69, -0.135], [0, 0, 0]);
+  constructor(scene: Scene, opts: HordeOptions = {}) {
+    this.scene = scene;
+    this.mode = opts.mode ?? modeFromUrl();
+    this.nearMax = Math.max(0, Math.min(HORDE_CAPACITY, opts.nearMax ?? nearFromUrl() ?? HORDE_NEAR_MAX));
+    this.procedural = new ProceduralHorde(scene, HORDE_CAPACITY);
+    if (this.mode !== 'procedural') {
+      this.loading = true;
+      loadZombieAsset().then(
+        a => this.adopt(a),
+        (err: unknown) => {
+          this.loading = false;
+          if (!this.disposed) console.warn('zombie model unavailable, keeping procedural horde', err);
+        },
+      );
+    }
+  }
+
+  get lod(): HordeLod {
+    if (this.skinned) return 'skinned';
+    return this.loading ? 'loading' : 'procedural';
+  }
+
+  private adopt(asset: ZombieAsset): void {
+    this.loading = false;
+    if (this.disposed) return;
+    try {
+      this.eyes = eyeMaterial();
+      this.skinned = new SkinnedPool(this.scene, asset, this.nearMax, this.eyes);
+      this.far = new FarHorde(this.scene, asset, HORDE_CAPACITY, this.eyes);
+    } catch (err) {
+      this.skinned?.dispose(this.scene);
+      this.far?.dispose(this.scene);
+      this.eyes?.dispose();
+      this.skinned = null;
+      this.far = null;
+      this.eyes = null;
+      console.warn('zombie model could not be set up, keeping procedural horde', err);
+      return;
+    }
+    if (this.procedural) {
+      this.procedural.dispose(this.scene);
+      this.procedural = null;
+    }
+    for (const t of this.tracked.values()) t.slot = -1;
   }
 
   flash(id: string): void {
-    const a = this.anim.get(id);
-    if (a) a.flash = 0.12;
+    const t = this.tracked.get(id);
+    if (!t) return;
+    t.flash = 0.12;
+    t.hitPending = true;
   }
 
-  update(zombies: readonly ZombieView[], serverNow: number, dt: number): void {
+  update(zombies: readonly ZombieView[], serverNow: number, dt: number, camera?: Camera): void {
     const tRender = serverNow - ZOMBIE_INTERP_MS;
     const now = performance.now();
-    let n = 0;
+    const tick = ++this.tick;
+    this.frame++;
+    const haveCam = !!camera;
+    if (camera) {
+      camera.updateMatrixWorld();
+      this.camPos.setFromMatrixPosition(camera.matrixWorld);
+      this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.projView);
+    }
+    const list = this.list;
+    list.length = 0;
     this.positions.length = 0;
-    const seen = new Set<string>();
+    const s = this.snap;
     for (const z of zombies) {
-      if (n >= HORDE_CAPACITY) break;
-      const dead = z.state === ZOMBIE_STATE_DEAD;
-      const s = this.snap;
+      if (list.length >= HORDE_CAPACITY) break;
       if (!z.buf.sample(tRender, s, 150)) {
         s.x = z.x;
         s.y = z.y;
         s.z = z.z;
         s.yaw = 0;
       }
-      seen.add(z.id);
-      let a = this.anim.get(z.id);
-      if (!a) {
-        a = { phase: (Number(z.id) % 17) * 0.37, flash: 0, lastX: s.x, lastZ: s.z, attack: 0 };
-        this.anim.set(z.id, a);
+      let t = this.tracked.get(z.id);
+      if (!t) {
+        t = this.spare.pop() ?? newTracked();
+        t.id = z.id;
+        t.phase = (Number(z.id) % 17) * 0.37;
+        t.lastX = s.x;
+        t.lastZ = s.z;
+        t.speed = 0;
+        t.attack = 0;
+        t.flash = 0;
+        t.hitPending = false;
+        t.slot = -1;
+        this.tracked.set(z.id, t);
       }
-      const moved = Math.hypot(s.x - a.lastX, s.z - a.lastZ);
-      a.lastX = s.x;
-      a.lastZ = s.z;
-      a.phase += Math.min(moved, 0.5) * 3.2 + dt * 0.6;
-      const attacking = !dead && z.state === ZOMBIE_STATE_ATTACK;
-      a.attack = attacking ? (a.attack + dt * 6.5) % (Math.PI * 2) : 0;
-      a.flash = Math.max(0, a.flash - dt);
-      const deadK = dead ? Math.min(1, (now - z.deadAtMs) / 450) : 0;
-      const sink = dead ? Math.max(0, (now - z.deadAtMs - ZOMBIE_CORPSE_MS * 0.55) / (ZOMBIE_CORPSE_MS * 0.45)) * 0.5 : 0;
-      this.positions.push({ id: z.id, x: s.x, y: s.y, z: s.z, dead });
-      this.e.set(-deadK * Math.PI * 0.48, s.yaw, Math.sin(a.phase * 0.5) * 0.06, 'YXZ');
-      this.q.setFromEuler(this.e);
-      this.base.compose(this.v.set(s.x, s.y - sink, s.z), this.q, this.one);
-      const swing = Math.sin(a.phase) * 0.55 * (dead ? 0 : 1);
-      const reach = attacking ? 1.1 + Math.max(0, Math.sin(a.attack)) * 0.9 : 1.35 + Math.sin(a.phase * 0.5 + 1) * 0.12;
-      for (const p of this.parts) {
-        let rx = 0;
-        let rz = 0;
-        if (p.kind === 'legL') rx = swing;
-        else if (p.kind === 'legR') rx = -swing;
-        else if (p.kind === 'armL') {
-          rx = reach + swing * 0.2;
-          rz = 0.08;
-        } else if (p.kind === 'armR') {
-          rx = reach - swing * 0.2 - (z.kind === 1 ? 0.9 : 0);
-          rz = -0.08;
-        } else if (p.kind === 'torso') rx = -0.18 - (attacking ? Math.max(0, Math.sin(a.attack)) * 0.15 : 0);
-        else if (p.kind === 'head') rz = Math.sin(a.phase * 0.7) * 0.18 + (z.kind === 2 ? 0.35 : 0);
-        this.e.set(rx, 0, rz, 'XYZ');
-        this.q.setFromEuler(this.e);
-        this.local.compose(p.pivot, this.q, this.one);
-        this.tmp.makeTranslation(p.offset.x, p.offset.y, p.offset.z);
-        this.local.multiply(this.tmp);
-        this.tmp.multiplyMatrices(this.base, this.local);
-        p.mesh.setMatrixAt(n, this.tmp);
-        if (p.kind !== 'eyes') {
-          const pal = p.kind === 'head' || p.kind === 'armL' || p.kind === 'armR' ? SKIN : CLOTH;
-          this.color.copy(pal[z.kind % 4]!);
-          if (a.flash > 0) this.color.lerp(FLASH, 0.7);
-          else if (dead) this.color.multiplyScalar(0.55);
-          p.mesh.setColorAt(n, this.color);
-        }
+      t.seen = tick;
+      t.kind = z.kind;
+      t.state = z.state;
+      t.dead = z.state === ZOMBIE_STATE_DEAD;
+      t.deadAtMs = z.deadAtMs;
+      t.serverSpeed = z.speed;
+      t.x = s.x;
+      t.y = s.y;
+      t.z = s.z;
+      t.yaw = s.yaw;
+      const moved = Math.hypot(s.x - t.lastX, s.z - t.lastZ);
+      t.lastX = s.x;
+      t.lastZ = s.z;
+      const step = Math.min(moved, 0.5);
+      t.phase += step * 3.2 + dt * 0.6;
+      if (dt > 0) t.speed += (step / dt - t.speed) * Math.min(1, dt * 6);
+      t.attack = !t.dead && t.state === ZOMBIE_STATE_ATTACK ? (t.attack + dt * 6.5) % (Math.PI * 2) : 0;
+      t.flash = Math.max(0, t.flash - dt);
+      t.dist = haveCam ? Math.hypot(s.x - this.camPos.x, s.z - this.camPos.z) : 0;
+      const i = list.length;
+      const p = this.posPool[i] ?? (this.posPool[i] = { id: '', x: 0, y: 0, z: 0, dead: false });
+      p.id = t.id;
+      p.x = s.x;
+      p.y = s.y;
+      p.z = s.z;
+      p.dead = t.dead;
+      this.positions.push(p);
+      list.push(t);
+    }
+    for (const t of this.tracked.values()) {
+      if (t.seen === tick) continue;
+      if (t.slot >= 0 && this.skinned) this.skinned.release(t.slot);
+      t.slot = -1;
+      this.tracked.delete(t.id);
+      this.spare.push(t);
+    }
+    this.visible = this.skinned && this.far ? this.renderLod(list, dt, now, haveCam) : this.renderProcedural(list, now);
+    for (const t of list) t.hitPending = false;
+  }
+
+  private renderProcedural(list: readonly Tracked[], now: number): number {
+    const p = this.procedural;
+    if (!p) return 0;
+    p.begin();
+    for (const t of list) p.add(t, now);
+    return p.end();
+  }
+
+  private renderLod(list: readonly Tracked[], dt: number, now: number, haveCam: boolean): number {
+    const skinned = this.skinned!;
+    const far = this.far!;
+    const near = this.near;
+    near.length = 0;
+    for (const t of list) {
+      t.want = false;
+      const held = t.slot >= 0;
+      if (t.dead && !held) continue;
+      const limit = HORDE_NEAR_DIST + (held ? NEAR_HYSTERESIS : 0);
+      if (t.dist > limit) continue;
+      t.score = t.dist - (held ? NEAR_HYSTERESIS : 0) + (t.dead ? 4 : 0);
+      near.push(t);
+    }
+    near.sort(byScore);
+    const take = Math.min(near.length, this.nearMax);
+    for (let i = 0; i < take; i++) near[i]!.want = true;
+    for (const t of list) {
+      if (t.slot >= 0 && !t.want) {
+        skinned.release(t.slot);
+        t.slot = -1;
       }
-      n++;
     }
-    for (const id of this.anim.keys()) if (!seen.has(id)) this.anim.delete(id);
-    for (const p of this.parts) {
-      p.mesh.count = n;
-      p.mesh.instanceMatrix.needsUpdate = true;
-      if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
+    for (let i = 0; i < take; i++) {
+      const t = near[i]!;
+      if (t.slot < 0) t.slot = skinned.acquire();
     }
-    this.visible = n;
+    const frustum = haveCam ? this.frustum : null;
+    far.begin();
+    let drawn = 0;
+    for (const t of list) {
+      if (t.slot >= 0) {
+        skinned.drive(t, dt, now, this.frame, frustum);
+        drawn++;
+        continue;
+      }
+      drawn++;
+      if (frustum) {
+        this.sphere.center.set(t.x, t.y + 0.95, t.z);
+        this.sphere.radius = 1.45;
+        if (!frustum.intersectsSphere(this.sphere)) continue;
+      }
+      far.add(t, now);
+    }
+    far.end();
+    return drawn;
   }
 
   dispose(scene: Scene): void {
-    for (const p of this.parts) {
-      scene.remove(p.mesh);
-      p.mesh.geometry.dispose();
-      p.mesh.dispose();
+    this.disposed = true;
+    if (this.procedural) {
+      this.procedural.dispose(scene);
+      this.procedural = null;
     }
-    this.parts.length = 0;
+    if (this.skinned) {
+      this.skinned.dispose(scene);
+      this.skinned = null;
+    }
+    if (this.far) {
+      this.far.dispose(scene);
+      this.far = null;
+    }
+    this.eyes?.dispose();
+    this.eyes = null;
+    this.tracked.clear();
+    this.positions.length = 0;
+    this.visible = 0;
   }
 }
