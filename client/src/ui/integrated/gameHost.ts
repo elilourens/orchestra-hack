@@ -1,6 +1,6 @@
-import { HIT_ZONE_HEAD, MAX_HP } from '@oh/shared';
+import { HIT_ZONE_HEAD, MAX_HP, STAMINA_MAX, WAVE_PHASE_ACTIVE } from '@oh/shared';
 import type { Game } from '../../game/game.ts';
-import type { HitView, Net } from '../../net/net.ts';
+import type { HitView, Net, ZombieHitView } from '../../net/net.ts';
 import { Bus, Signal } from '../core/signal.ts';
 import type { UiSettings } from '../core/settings.ts';
 import { EMPTY_HUD, type GameEvents, type GameHost, type HudState, type ScoreRow, type StartOptions } from '../game/types.ts';
@@ -47,6 +47,7 @@ export class IntegratedGame implements GameHost {
     this.game = game;
     this.net = net;
     net.onHit(h => this.onHit(h));
+    net.onZombieHit(h => this.onZombieHit(h));
     document.addEventListener('pointerlockchange', this.onLock);
   }
 
@@ -65,9 +66,36 @@ export class IntegratedGame implements GameHost {
     return Math.atan2(right, fwd);
   }
 
+  private onZombieHit(h: ZombieHitView): void {
+    if (!this.running || h.attacker !== this.net.localId) return;
+    this.events.emit('hit', { kind: h.killed ? 'kill' : h.zone === HIT_ZONE_HEAD ? 'head' : 'body' });
+    if (h.killed) {
+      this.events.emit('kill', {
+        killer: this.nameOf(h.attacker),
+        victim: 'Zombie',
+        weapon: this.net.weapon(h.weaponId)?.name ?? 'weapon',
+        headshot: h.zone === HIT_ZONE_HEAD,
+        killerIsYou: true,
+        victimIsYou: false,
+        victimIsZombie: true,
+        killerIsZombie: false,
+      });
+    }
+  }
+
   private onHit(h: HitView): void {
     if (!this.running) return;
     const me = this.net.localId;
+    if (h.zombieId !== 0n) {
+      if (h.victim === me) {
+        this.events.emit('damage', { angle: 0, amount: h.damage });
+        if (h.killed) this.lastKiller = { name: 'a zombie', weapon: 'claws', headshot: false };
+      }
+      if (h.killed) {
+        this.events.emit('kill', { killer: 'Zombie', victim: this.nameOf(h.victim), weapon: 'claws', headshot: false, killerIsYou: false, victimIsYou: h.victim === me, victimIsZombie: false, killerIsZombie: true });
+      }
+      return;
+    }
     const weapon = this.net.weapon(h.weaponId)?.name ?? 'weapon';
     if (h.attacker === me && h.victim !== me) this.events.emit('hit', { kind: h.killed ? 'kill' : h.zone === HIT_ZONE_HEAD ? 'head' : 'body' });
     if (h.victim === me) {
@@ -96,18 +124,19 @@ export class IntegratedGame implements GameHost {
     if (reloading && !this.reloadStart) this.reloadStart = performance.now();
     if (!reloading) this.reloadStart = 0;
     const respawnAt = me && !me.alive && me.matchId !== 0 ? Date.now() + Math.max(0, me.respawnAtMs - this.net.clock.toServer(performance.now())) : null;
+    const wave = this.net.wave;
     const next: HudState = {
       hp: me ? (me.alive ? Math.round(me.hp) : 0) : MAX_HP,
       maxHp: MAX_HP,
-      stamina: 1,
-      sprinting: g.keys.has('ShiftLeft') || g.keys.has('ShiftRight'),
+      stamina: Math.round((g.stamina.value / STAMINA_MAX) * 50) / 50,
+      sprinting: g.sprinting,
       weaponName: (me ? this.net.weapon(me.weaponId)?.name : undefined) ?? g.stats.name,
       ammo: g.ammo,
       magSize: g.stats.magSize,
       reserve: null,
       reloading: reloading ? Math.min(1, Math.round(((performance.now() - this.reloadStart) / g.stats.reloadMs) * 20) / 20) : null,
-      wave: null,
-      zombiesLeft: null,
+      wave: wave && wave.wave > 0 ? wave.wave : null,
+      zombiesLeft: wave && wave.phase === WAVE_PHASE_ACTIVE ? wave.toSpawn + wave.alive : null,
       interact: null,
       respawnAt: respawnAt === null ? null : Math.round(respawnAt / 100) * 100,
       ping: Math.round(this.net.rtt),
@@ -117,7 +146,7 @@ export class IntegratedGame implements GameHost {
     if (me) {
       if (this.wasAlive && !me.alive && me.matchId !== 0) {
         const k = this.lastKiller;
-        this.events.emit('death', { killer: k?.name ?? 'the dark', killerIsZombie: false, weapon: k?.weapon ?? 'unknown', headshot: k?.headshot ?? false, respawnMs: Math.max(0, (respawnAt ?? Date.now()) - Date.now()) });
+        this.events.emit('death', { killer: k?.name ?? 'the dark', killerIsZombie: me.lastKiller === 'zombie', weapon: k?.weapon ?? 'unknown', headshot: k?.headshot ?? false, respawnMs: Math.max(0, (respawnAt ?? Date.now()) - Date.now()) });
       }
       if (!this.wasAlive && me.alive) {
         this.lastKiller = null;
@@ -129,12 +158,12 @@ export class IntegratedGame implements GameHost {
     if (now - this.lastBoard > 250) {
       this.lastBoard = now;
       const rtt = Math.round(this.net.rtt);
-      this.scoreboard.set(this.net.matchPlayers().map(p => ({ id: p.id, name: p.name, kills: p.kills, deaths: p.deaths, zombieKills: 0, ping: p.id === this.net.localId ? rtt : 0, isYou: p.id === this.net.localId, alive: p.alive })));
+      this.scoreboard.set(this.net.matchPlayers().map(p => ({ id: p.id, name: p.name, kills: p.kills, deaths: p.deaths, zombieKills: p.zombieKills, ping: p.id === this.net.localId ? rtt : 0, isYou: p.id === this.net.localId, alive: p.alive })));
     }
   };
 
   async start(opts: StartOptions): Promise<void> {
-    await this.game.enter(opts.mapId, -1, opts.onProgress);
+    await this.game.enter(opts.mapId, -1, opts.onProgress, opts.mode);
     if (this.settings) this.applySettings(this.settings);
     this.running = true;
     this.wasAlive = true;

@@ -1,4 +1,11 @@
 import {
+  CROUCH_SPEED,
+  STAMINA_DRAIN_PER_S,
+  STAMINA_MAX,
+  STAMINA_REGEN_DELAY_MS,
+  STAMINA_REGEN_PER_S,
+  STAMINA_SERVER_SLACK,
+  WALK_SPEED,
   FIRE_RATE_TOLERANCE,
   GRAVITY,
   HIT_ZONE_HEAD,
@@ -282,7 +289,56 @@ export function sanitizePlayerName(v: string, fallback: string): string {
 }
 
 const GLB_URL_RE = /^\/api\/forge\/assets\/[A-Za-z0-9_-]{1,80}\.glb$/;
+const STARTER_WEAPON_RE = /^\/api\/forge\/starter\/weapons\/[a-z0-9-]{1,64}\.glb$/;
+const CHARACTER_URL_RE = /^\/api\/forge\/(assets\/[a-f0-9]{24}|starter\/characters\/[a-z0-9-]{1,64})\.glb$/;
+
+export function validCharacterUrl(url: string): boolean {
+  return url === '' || CHARACTER_URL_RE.test(url);
+}
 
 export function validGlbUrl(url: string): boolean {
-  return url === '' || GLB_URL_RE.test(url);
+  return url === '' || GLB_URL_RE.test(url) || STARTER_WEAPON_RE.test(url);
+}
+
+export interface MoveWindow {
+  stamina: number;
+  sinceDrainMs: number;
+  winDist: number;
+  winMs: number;
+  crouchMs: number;
+}
+
+export const MOVE_WINDOW_MS = 500;
+
+export function newMoveWindow(): MoveWindow {
+  return { stamina: STAMINA_MAX, sinceDrainMs: STAMINA_REGEN_DELAY_MS, winDist: 0, winMs: 0, crouchMs: 0 };
+}
+
+export function speedLimit(w: Pick<MoveWindow, 'stamina' | 'crouchMs' | 'winMs'>): number {
+  if (w.winMs > 0 && w.crouchMs >= w.winMs) return CROUCH_SPEED * MAX_MOVE_MULT;
+  if (w.stamina > -STAMINA_SERVER_SLACK) return SPRINT_SPEED * MAX_MOVE_MULT;
+  return WALK_SPEED * MAX_MOVE_MULT;
+}
+
+export function trackMove(w: MoveWindow, horiz: number, dtMs: number, crouch: boolean, grounded: boolean): { verdict: 'ok' | 'too_fast'; speed: number; limit: number; closed: boolean } {
+  const dt = Math.min(Math.max(dtMs, 0), 1000);
+  w.winDist += Math.max(0, horiz);
+  w.winMs += dt;
+  w.crouchMs = crouch && grounded ? w.crouchMs + dt : 0;
+  if (w.winMs < MOVE_WINDOW_MS) return { verdict: 'ok', speed: 0, limit: 0, closed: false };
+  const secs = w.winMs / 1000;
+  const speed = w.winDist / secs;
+  const limit = speedLimit(w);
+  const sprinting = speed > WALK_SPEED * MAX_MOVE_MULT * 1.08;
+  if (sprinting) {
+    w.stamina = Math.max(-STAMINA_SERVER_SLACK * 2, w.stamina - STAMINA_DRAIN_PER_S * secs);
+    w.sinceDrainMs = 0;
+  } else {
+    w.sinceDrainMs += w.winMs;
+    if (w.sinceDrainMs >= STAMINA_REGEN_DELAY_MS) w.stamina = Math.min(STAMINA_MAX, w.stamina + STAMINA_REGEN_PER_S * secs);
+  }
+  const verdict = speed > limit * 1.2 + 0.6 ? 'too_fast' : 'ok';
+  w.winDist = 0;
+  w.winMs = 0;
+  return { verdict, speed, limit, closed: true };
 }

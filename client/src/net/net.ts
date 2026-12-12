@@ -1,4 +1,4 @@
-import { clampWeapon, presetWeapon, type WeaponStats } from '@oh/shared';
+import { DEFAULT_MODE, ZOMBIE_STATE_DEAD, clampWeapon, presetWeapon, type GameMode, type WeaponStats } from '@oh/shared';
 import type { Identity } from 'spacetimedb';
 import { DbConnection, tables } from '../bindings/index.ts';
 import { ClockSync, InterpBuffer } from './interp.ts';
@@ -16,6 +16,53 @@ export interface PlayerView {
   weaponId: bigint;
   respawnAtMs: number;
   spawnSeq: number;
+  zombieKills: number;
+  score: number;
+  characterUrl: string;
+  lastKiller: string;
+}
+
+export interface ZombieView {
+  id: string;
+  matchId: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  state: number;
+  kind: number;
+  buf: InterpBuffer;
+  deadAtMs: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface WaveView {
+  matchId: number;
+  wave: number;
+  phase: number;
+  phaseEndsAtMs: number;
+  toSpawn: number;
+  alive: number;
+  killed: number;
+}
+
+export interface ZombieHitView {
+  attacker: string;
+  zombieId: string;
+  weaponId: bigint;
+  damage: number;
+  zone: number;
+  killed: boolean;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface MatchView {
+  id: number;
+  mapId: string;
+  mode: string;
 }
 
 export interface WeaponView {
@@ -42,6 +89,7 @@ export interface HitView {
   attacker: string;
   victim: string;
   weaponId: bigint;
+  zombieId: bigint;
   damage: number;
   zone: number;
   killed: boolean;
@@ -109,6 +157,9 @@ export class Net {
   readonly remotes = new Map<string, InterpBuffer>();
   readonly remoteFlags = new Map<string, number>();
   readonly projectiles = new Map<string, ProjectileView>();
+  readonly zombies = new Map<string, ZombieView>();
+  readonly waves = new Map<number, WaveView>();
+  readonly matches = new Map<number, MatchView>();
   readonly clock = new ClockSync();
   localPose: LocalPoseView | null = null;
   localMatchId = 0;
@@ -119,6 +170,7 @@ export class Net {
   private readonly localPoseL: Listener<LocalPoseView>[] = [];
   private readonly weaponL: Listener<WeaponView>[] = [];
   private readonly playerL: Listener<PlayerView>[] = [];
+  private readonly zombieHitL: Listener<ZombieHitView>[] = [];
 
   constructor(url: string, db: string) {
     this.url = url;
@@ -143,6 +195,25 @@ export class Net {
 
   onPlayer(cb: Listener<PlayerView>): void {
     this.playerL.push(cb);
+  }
+
+  onZombieHit(cb: Listener<ZombieHitView>): void {
+    this.zombieHitL.push(cb);
+  }
+
+  get wave(): WaveView | undefined {
+    return this.waves.get(this.localMatchId);
+  }
+
+  get mode(): string {
+    return this.matches.get(this.localMatchId)?.mode ?? DEFAULT_MODE;
+  }
+
+  matchZombies(): ZombieView[] {
+    const out: ZombieView[] = [];
+    if (this.localMatchId === 0) return out;
+    for (const z of this.zombies.values()) if (z.matchId === this.localMatchId) out.push(z);
+    return out;
   }
 
   get me(): PlayerView | undefined {
@@ -174,10 +245,13 @@ export class Net {
               for (const w of conn.db.weapon.iter()) this.upsertWeapon(w);
               for (const p of conn.db.pose.iter()) this.upsertPose(p);
               for (const p of conn.db.projectile.iter()) this.upsertProjectile(p);
+              for (const m of conn.db.match.iter()) this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
+              for (const z of conn.db.zombie.iter()) this.upsertZombie(z);
+              for (const w of conn.db.wave.iter()) this.upsertWave(w);
               done();
             })
             .onError(() => done(new Error('subscription failed')))
-            .subscribe([tables.player, tables.pose, tables.weapon, tables.match, tables.hitEvent, tables.shotEvent, tables.projectile]);
+            .subscribe([tables.player, tables.pose, tables.weapon, tables.match, tables.hitEvent, tables.shotEvent, tables.projectile, tables.zombie, tables.wave, tables.zombieHit]);
         })
         .onConnectError((_c, e) => done(e))
         .onDisconnect(() => {
@@ -214,9 +288,30 @@ export class Net {
     db.projectile.onDelete((_c, r) => {
       this.projectiles.delete(r.id.toString());
     });
+    db.match.onInsert((_c, m) => {
+      this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
+    });
+    db.match.onUpdate((_c, _o, m) => {
+      this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
+    });
+    db.zombie.onInsert((_c, r) => this.upsertZombie(r));
+    db.zombie.onUpdate((_c, _o, r) => this.upsertZombie(r));
+    db.zombie.onDelete((_c, r) => {
+      this.zombies.delete(r.id.toString());
+    });
+    db.wave.onInsert((_c, r) => this.upsertWave(r));
+    db.wave.onUpdate((_c, _o, r) => this.upsertWave(r));
+    db.wave.onDelete((_c, r) => {
+      this.waves.delete(r.matchId);
+    });
+    db.zombieHit.onInsert((_c, e) => {
+      if (e.matchId !== this.localMatchId) return;
+      const v: ZombieHitView = { attacker: hex(e.attacker), zombieId: e.zombieId.toString(), weaponId: e.weaponId, damage: e.damage, zone: e.zone, killed: e.killed, x: e.x, y: e.y, z: e.z };
+      for (const l of this.zombieHitL) l(v);
+    });
     db.hitEvent.onInsert((_c, e) => {
       if (e.matchId !== this.localMatchId) return;
-      const v: HitView = { attacker: hex(e.attacker), victim: hex(e.victim), weaponId: e.weaponId, damage: e.damage, zone: e.zone, killed: e.killed, hpAfter: e.hpAfter, x: e.x, y: e.y, z: e.z };
+      const v: HitView = { attacker: hex(e.attacker), victim: hex(e.victim), weaponId: e.weaponId, zombieId: e.zombieId, damage: e.damage, zone: e.zone, killed: e.killed, hpAfter: e.hpAfter, x: e.x, y: e.y, z: e.z };
       for (const l of this.hitL) l(v);
     });
     db.shotEvent.onInsert((_c, e) => {
@@ -226,7 +321,24 @@ export class Net {
     });
   }
 
-  private upsertPlayer(r: { identity: Identity; name: string; online: boolean; matchId: number; mapId: string; hp: number; alive: boolean; kills: number; deaths: number; weaponId: bigint; respawnAt: { toMillis(): bigint }; spawnSeq: number }): void {
+  private upsertPlayer(r: {
+    identity: Identity;
+    name: string;
+    online: boolean;
+    matchId: number;
+    mapId: string;
+    hp: number;
+    alive: boolean;
+    kills: number;
+    deaths: number;
+    weaponId: bigint;
+    respawnAt: { toMillis(): bigint };
+    spawnSeq: number;
+    zombieKills: number;
+    score: number;
+    characterUrl: string;
+    lastKiller: string;
+  }): void {
     const v: PlayerView = {
       id: hex(r.identity),
       name: r.name,
@@ -240,6 +352,10 @@ export class Net {
       weaponId: r.weaponId,
       respawnAtMs: Number(r.respawnAt.toMillis()),
       spawnSeq: r.spawnSeq,
+      zombieKills: r.zombieKills,
+      score: r.score,
+      characterUrl: r.characterUrl,
+      lastKiller: r.lastKiller,
     };
     this.players.set(v.id, v);
     if (v.id === this.localId) this.localMatchId = v.matchId;
@@ -285,6 +401,31 @@ export class Net {
     this.projectiles.set(r.id.toString(), { id: r.id, owner: hex(r.owner), x: r.x, y: r.y, z: r.z, vx: r.vx, vy: r.vy, vz: r.vz, recvMs: performance.now() });
   }
 
+  private upsertZombie(r: { id: bigint; matchId: number; x: number; y: number; z: number; yaw: number; hp: number; maxHp: number; speed: number; state: number; kind: number; atMicros: bigint }): void {
+    const id = r.id.toString();
+    let z = this.zombies.get(id);
+    if (!z) {
+      z = { id, matchId: r.matchId, hp: r.hp, maxHp: r.maxHp, speed: r.speed, state: r.state, kind: r.kind, buf: new InterpBuffer(16), deadAtMs: 0, x: r.x, y: r.y, z: r.z };
+      this.zombies.set(id, z);
+    }
+    const serverMs = Number(r.atMicros) / 1000;
+    this.clock.observe(serverMs, performance.now());
+    if (r.state === ZOMBIE_STATE_DEAD && z.state !== ZOMBIE_STATE_DEAD) z.deadAtMs = performance.now();
+    z.hp = r.hp;
+    z.maxHp = r.maxHp;
+    z.speed = r.speed;
+    z.state = r.state;
+    z.kind = r.kind;
+    z.x = r.x;
+    z.y = r.y;
+    z.z = r.z;
+    if (r.state !== ZOMBIE_STATE_DEAD) z.buf.push(serverMs, r.x, r.y, r.z, r.yaw, 0, r.state);
+  }
+
+  private upsertWave(r: { matchId: number; wave: number; phase: number; phaseEndsAt: bigint; toSpawn: number; alive: number; killed: number }): void {
+    this.waves.set(r.matchId, { matchId: r.matchId, wave: r.wave, phase: r.phase, phaseEndsAtMs: Number(r.phaseEndsAt) / 1000, toSpawn: r.toSpawn, alive: r.alive, killed: r.killed });
+  }
+
   weapon(id: bigint): WeaponView | undefined {
     return this.weapons.get(id.toString());
   }
@@ -302,9 +443,14 @@ export class Net {
     await this.conn.reducers.setName({ name });
   }
 
-  async joinMatch(mapId: string, spawnHint: number): Promise<void> {
+  async joinMatch(mapId: string, spawnHint: number, mode: GameMode = DEFAULT_MODE): Promise<void> {
     if (!this.conn) throw new Error('not connected');
-    await this.timed(this.conn.reducers.joinMatch({ mapId, spawnHint }));
+    await this.timed(this.conn.reducers.joinMatchMode({ mapId, mode, spawnHint }));
+  }
+
+  async setCharacter(glbUrl: string): Promise<void> {
+    if (!this.conn) throw new Error('not connected');
+    await this.conn.reducers.setCharacter({ glbUrl });
   }
 
   async leaveMatch(): Promise<void> {

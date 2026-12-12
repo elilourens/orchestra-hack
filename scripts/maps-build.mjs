@@ -6,6 +6,7 @@ import { validateMapManifest } from '../shared/src/map.ts';
 import { buildCollisionSoup } from './maps/collision.mjs';
 import { generateOccluders } from './maps/occluders.mjs';
 import { compareFingerprints, createIO, documentStats, GENERATOR, isCompressed, nodeFingerprint, optimizeDocument, stripEditorExtras } from './maps/optimize.mjs';
+import { buildMapNav, writeNavIfChanged } from './maps/nav.mjs';
 import { buildBVH } from './maps/physics.mjs';
 import { formatManifest, occluderVolume, soupBounds } from './maps/pipeline.mjs';
 import { findDates, glbJsonChunk, stripDocumentDates } from './maps/strip-dates.mjs';
@@ -111,7 +112,8 @@ async function buildMap(io, id, srcFlag) {
   if (sanity.occBlocked === 0) layout.errors.push('occluders block none of the sanity rays (expected walls to block)');
   if (sanity.recall < 0.6) layout.errors.push(`occluders only block ${(sanity.recall * 100).toFixed(0)}% of the rays the collision mesh blocks`);
 
-  const nextRaw = { ...raw, occluders: occ.boxes };
+  const navOut = buildMapNav(bvh, manifest, { id });
+  const nextRaw = { ...raw, occluders: occ.boxes, zombieSpawns: navOut.zombieSpawns };
   const post = validateMapManifest(nextRaw);
   if (!post.ok) layout.errors.push(...post.errors.map(e => `manifest: ${e}`));
 
@@ -125,6 +127,8 @@ async function buildMap(io, id, srcFlag) {
   console.log(`collision: ${soup.meshes.length} meshes, ${soup.positions.length / 9} tris; bounds ${sb.min.map(v => v.toFixed(1)).join(',')} .. ${sb.max.map(v => v.toFixed(1)).join(',')}`);
   console.log(`occluders: ${occ.boxes.length} (${occ.stats.walls} walls, ${occ.stats.slabs} slabs, ${occ.stats.dropped} dropped by cap; voxel ${occ.stats.voxel} m, grid ${occ.stats.dims.join('x')})`);
   console.log(`sanity: of ${sanity.total} eye-height rays from spawns, mesh blocks ${sanity.meshBlocked}, occluders block ${sanity.occBlocked} (recall ${(sanity.recall * 100).toFixed(0)}%)`);
+  console.log(`nav: ${navOut.stats.nodes} nodes, ${navOut.stats.comps} components (largest ${navOut.stats.largest})${navOut.stats.truncated ? ' TRUNCATED' : ''}; zombie spawns ${navOut.zombieSpawns.length}${navOut.stats.picked ? ` (${navOut.stats.picked} auto-picked)` : ''}`);
+  if (navOut.stats.nodes === 0) layout.errors.push('nav grid is empty');
   for (const n of layout.notes) console.log(`check: ${n}`);
 
   if (layout.errors.length > 0) throw new Error(`${id}: validation failed:\n  ${layout.errors.join('\n  ')}`);
@@ -139,10 +143,11 @@ async function buildMap(io, id, srcFlag) {
     writeFileSync(tmp, out);
     renameSync(tmp, glbPath);
   }
+  const navWritten = writeNavIfChanged(dir, navOut.nav);
   const text = formatManifest(nextRaw);
   const manifestUnchanged = readFileSync(manifestPath, 'utf8') === text;
   if (!manifestUnchanged) writeFileSync(manifestPath, text);
-  console.log(`${glbUnchanged ? 'kept' : 'wrote'} ${glbPath}; ${manifestUnchanged ? 'kept' : 'wrote'} ${manifestPath}`);
+  console.log(`${glbUnchanged ? 'kept' : 'wrote'} ${glbPath}; ${manifestUnchanged ? 'kept' : 'wrote'} ${manifestPath}; ${navWritten ? 'wrote' : 'kept'} nav.json`);
 }
 
 const ids = positionals.length > 0 ? positionals : listMapIds();

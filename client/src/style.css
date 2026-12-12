@@ -39,6 +39,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 .hp-num[data-band='lo'] { color: var(--hp-lo); }
 .hp-track { height: 8px; background: rgba(255, 255, 255, 0.12); margin-top: 6px; }
 .hp-bar { height: 100%; background: var(--hp-hi); transform-origin: left; }
+.stamina-track { height: 4px; background: rgba(255, 255, 255, 0.1); margin-top: 5px; }
+.stamina-bar { height: 100%; background: #e8d48a; transform-origin: left; }
+.stamina-track[data-exhausted='1'] .stamina-bar { background: var(--hp-lo); }
+.wave { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); padding: 4px 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: #ffb3a0; }
 .ammo-box { position: absolute; right: 32px; bottom: 32px; min-width: 220px; padding: 10px 14px; text-align: right; }
 .weapon-name { font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; }
 .ammo-num { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }

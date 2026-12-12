@@ -15,6 +15,16 @@ import {
   type ToneMapping,
 } from 'three';
 import {
+  DEFAULT_MODE,
+  STAMINA_MAX,
+  WAVE_PHASE_ACTIVE,
+  WAVE_PHASE_INTERMISSION,
+  ZOMBIE_STATE_DEAD,
+  canSprint,
+  newStamina,
+  spendJump,
+  stepStamina,
+  type GameMode,
   HIT_ZONE_HEAD,
   INTERP_DELAY_MS,
   POSE_FLAG_CROUCH,
@@ -39,7 +49,8 @@ import {
 import type { LoadedMap } from '../map/loader.ts';
 import type { PostChain } from '../render/post.ts';
 import type { Net} from '../net/net.ts';
-import { type HitView, type LocalPoseView, type ShotView, type WeaponView } from '../net/net.ts';
+import { type HitView, type LocalPoseView, type ShotView, type WeaponView, type ZombieHitView } from '../net/net.ts';
+import { Horde } from '../zombies/horde.ts';
 import type { Snapshot } from '../net/interp.ts';
 import { InputHistory, reconcile } from './predict.ts';
 import { newMoveState, stepMove, type InputFrame } from './controller.ts';
@@ -62,6 +73,15 @@ export interface RemoteState {
   deaths: number;
   pos: { x: number; y: number; z: number };
   crouch: boolean;
+}
+
+export interface ZombieState {
+  id: string;
+  hp: number;
+  maxHp: number;
+  state: number;
+  pos: { x: number; y: number; z: number };
+  dead: boolean;
 }
 
 const FRAME_SAMPLES = 600;
@@ -113,6 +133,15 @@ export class Game {
   private lastFireAt = -1e9;
   hits = 0;
   kills = 0;
+  zombieHits = 0;
+  zombieKillsLocal = 0;
+  readonly stamina = newStamina();
+  sprinting = false;
+  mode: GameMode = DEFAULT_MODE;
+  readonly horde: Horde;
+  maxSpeedSeen = 0;
+  private lastPosX = 0;
+  private lastPosZ = 0;
   private readonly frameMs = new Float32Array(FRAME_SAMPLES);
   private frameN = 0;
   private frameHead = 0;
@@ -151,6 +180,8 @@ export class Game {
     this.scene.add(this.camera);
     this.hud = new Hud(hudParent);
     this.fx = new Fx(this.scene);
+    this.horde = new Horde(this.scene);
+    net.onZombieHit(h => this.onZombieHit(h));
     this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
     this.viewmodel.setProcedural('pistol');
     window.addEventListener('resize', () => this.resize());
@@ -325,13 +356,14 @@ export class Game {
     this.onMapLoaded?.(this.map);
   }
 
-  async enter(mapId: string, spawnHint: number, onProgress?: (f: number) => void): Promise<void> {
+  async enter(mapId: string, spawnHint: number, onProgress?: (f: number) => void, mode: GameMode = this.mode): Promise<void> {
     if (this.loading) await this.loading.catch(() => undefined);
+    this.mode = mode;
     const run = async () => {
       await this.loadMap(mapId, onProgress);
       const prevSpawn = this.net.localPose?.spawnSeq ?? -1;
       this.spawned = false;
-      await this.net.joinMatch(mapId, spawnHint);
+      await this.net.joinMatch(mapId, spawnHint, mode);
       const deadline = performance.now() + 10000;
       while (performance.now() < deadline) {
         const me = this.net.me;
@@ -368,6 +400,12 @@ export class Game {
     this.spawned = true;
     this.ammo = this.stats.magSize;
     this.reloadUntil = 0;
+    const fresh = newStamina();
+    this.stamina.value = fresh.value;
+    this.stamina.sinceDrainMs = fresh.sinceDrainMs;
+    this.stamina.exhausted = false;
+    this.lastPosX = p.x;
+    this.lastPosZ = p.z;
   }
 
   private onLocalPose(p: LocalPoseView): void {
@@ -388,8 +426,26 @@ export class Game {
     return this.net.players.get(id)?.name ?? id.slice(-4);
   }
 
+  private onZombieHit(h: ZombieHitView): void {
+    this.horde.flash(h.zombieId);
+    this.fx.impact(h.x, h.y, h.z);
+    if (h.attacker !== this.net.localId) return;
+    this.zombieHits++;
+    this.hud.hitMarker(h.zone === HIT_ZONE_HEAD, h.killed);
+    if (h.killed) {
+      this.zombieKillsLocal++;
+      const w = this.net.weapon(h.weaponId);
+      this.hud.killFeed(`${this.nameOf(h.attacker)} [${w?.name ?? 'weapon'}] zombie`, performance.now());
+    }
+  }
+
   private onHit(h: HitView): void {
     const me = this.net.localId;
+    if (h.zombieId !== 0n) {
+      if (h.victim === me) this.hud.damageFlash();
+      if (h.killed) this.hud.killFeed(`zombie mauled ${this.nameOf(h.victim)}`, performance.now());
+      return;
+    }
     if (h.attacker === me) {
       this.hits++;
       this.hud.hitMarker(h.zone === HIT_ZONE_HEAD, h.killed);
@@ -520,7 +576,8 @@ export class Game {
     f.jump = this.jumpQueued;
     this.jumpQueued = false;
     f.crouch = k.has('KeyC') || k.has('ControlLeft');
-    f.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
+    const wantSprint = (k.has('ShiftLeft') || k.has('ShiftRight')) && f.fwd > 0 && !f.crouch && !this.move.crouch;
+    f.sprint = wantSprint && canSprint(this.stamina);
     f.yaw = this.move.yaw;
     f.pitch = this.move.pitch;
     f.dt = SIM_DT;
@@ -539,7 +596,16 @@ export class Game {
       this.teleportCooldown = 1.0;
       return;
     }
+    const jumping = f.jump && this.move.grounded && !this.move.crouch;
     stepMove(this.move, f, map.world, this.stats.moveMult);
+    if (jumping) spendJump(this.stamina);
+    const moved = Math.hypot(this.move.pos.x - this.lastPosX, this.move.pos.z - this.lastPosZ);
+    this.lastPosX = this.move.pos.x;
+    this.lastPosZ = this.move.pos.z;
+    const speed = moved / SIM_DT;
+    if (speed < 20) this.maxSpeedSeen = Math.max(this.maxSpeedSeen, speed);
+    this.sprinting = f.sprint && speed > 0.5;
+    stepStamina(this.stamina, this.sprinting, SIM_DT);
     this.history.push(f);
     this.teleportCooldown = Math.max(0, this.teleportCooldown - SIM_DT);
     if (this.teleportCooldown <= 0 && this.manifest) {
@@ -555,7 +621,7 @@ export class Game {
   }
 
   private sendPose(): void {
-    const flags = (this.move.crouch ? POSE_FLAG_CROUCH : 0) | (this.move.grounded ? POSE_FLAG_GROUNDED : 0) | (this.keys.has('ShiftLeft') ? POSE_FLAG_SPRINT : 0);
+    const flags = (this.move.crouch ? POSE_FLAG_CROUCH : 0) | (this.move.grounded ? POSE_FLAG_GROUNDED : 0) | (this.sprinting ? POSE_FLAG_SPRINT : 0);
     this.net.sendPose(this.seq >>> 0, this.move.pos.x, this.move.pos.y, this.move.pos.z, this.move.yaw, this.move.pitch, flags);
   }
 
@@ -570,6 +636,41 @@ export class Game {
       out.push({ id: p.id, name: p.name, alive: p.alive, hp: p.hp, kills: p.kills, deaths: p.deaths, pos: ok ? { x: s.x, y: s.y, z: s.z } : { x: NaN, y: NaN, z: NaN }, crouch: ok ? (s.flags & POSE_FLAG_CROUCH) !== 0 : false });
     }
     return out;
+  }
+
+  zombieStates(): ZombieState[] {
+    const out: ZombieState[] = [];
+    const pos = new Map(this.horde.positions.map(p => [p.id, p]));
+    for (const z of this.net.matchZombies()) {
+      const p = pos.get(z.id);
+      out.push({ id: z.id, hp: z.hp, maxHp: z.maxHp, state: z.state, pos: p ? { x: p.x, y: p.y, z: p.z } : { x: z.x, y: z.y, z: z.z }, dead: z.state === ZOMBIE_STATE_DEAD });
+    }
+    return out;
+  }
+
+  aimAtZombie(id: string, zone: 'head' | 'body'): boolean {
+    const z = this.zombieStates().find(q => q.id === id && !q.dead);
+    if (!z) return false;
+    const ty = z.pos.y + (zone === 'head' ? 1.62 : 1.15);
+    const ex = this.move.pos.x;
+    const ey = this.move.pos.y + eyeHeight(this.move.crouch);
+    const ez = this.move.pos.z;
+    const dx = z.pos.x - ex;
+    const dy = ty - ey;
+    const dz = z.pos.z - ez;
+    this.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+    return true;
+  }
+
+  waveText(): string {
+    const w = this.net.wave;
+    if (!w || (w.wave === 0 && w.phase !== WAVE_PHASE_INTERMISSION)) return '';
+    if (w.phase === WAVE_PHASE_ACTIVE) return `WAVE ${w.wave}  ZOMBIES ${w.toSpawn + w.alive}`;
+    if (w.phase === WAVE_PHASE_INTERMISSION) {
+      const left = Math.max(0, (w.phaseEndsAtMs - this.net.clock.toServer(performance.now())) / 1000);
+      return `WAVE ${w.wave + 1} IN ${Math.ceil(left)}`;
+    }
+    return '';
   }
 
   aimAt(id: string, zone: 'head' | 'body'): boolean {
@@ -652,7 +753,7 @@ export class Game {
   }
 
   scoreRows(): ScoreRow[] {
-    return this.net.matchPlayers().map(p => ({ name: p.name, kills: p.kills, deaths: p.deaths, local: p.id === this.net.localId, alive: p.alive }));
+    return this.net.matchPlayers().map(p => ({ name: p.name, kills: p.kills, deaths: p.deaths, zombieKills: p.zombieKills, score: p.score, local: p.id === this.net.localId, alive: p.alive }));
   }
 
   start(): void {
@@ -710,11 +811,13 @@ export class Game {
     if (this.map?.sky) this.map.sky.position.copy(this.camera.position);
     this.updateRemotes();
     this.updateProjectiles();
+    this.horde.update(this.net.matchZombies(), this.net.clock.toServer(performance.now()), dt);
     this.fx.update(dt);
     const moving = active && (this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD')) ? 1 : 0;
     this.viewmodel.update(dt, moving);
     if (me) {
       this.hud.setHp(me.alive ? me.hp : 0);
+      this.hud.setStamina(this.stamina.value / STAMINA_MAX, this.stamina.exhausted);
       this.hud.setKills(me.kills);
       const w = this.currentWeapon();
       this.hud.setAmmo(this.ammo, this.stats.magSize, this.reloading, w?.name ?? this.stats.name);
@@ -729,6 +832,7 @@ export class Game {
     if (this.boardAcc > 0.2) {
       this.boardAcc = 0;
       this.hud.setBoard(this.scoreRows());
+      this.hud.setWave(this.waveText());
       this.hud.setNet(`${Math.round(this.net.rtt)} MS  ${this.fps} FPS`);
     }
     this.hud.update(dt, performance.now());
@@ -764,6 +868,7 @@ export class Game {
     this.map?.dispose();
     for (const a of this.avatars.values()) a.dispose(this.scene);
     this.avatars.clear();
+    this.horde.dispose(this.scene);
     this.scene.remove(this.camera);
     this.camera.children.length = 0;
   }

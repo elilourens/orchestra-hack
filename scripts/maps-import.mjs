@@ -9,6 +9,7 @@ import { deriveFromHtml, isStreetSpot } from './maps/html-derive.mjs';
 import { mergeManifest } from './maps/merge.mjs';
 import { generateOccluders } from './maps/occluders.mjs';
 import { compareFingerprints, createIO, documentStats, GENERATOR, isCompressed, nodeFingerprint, optimizeDocument, EDITOR_EXTRAS, stripEditorExtras } from './maps/optimize.mjs';
+import { buildMapNav, navText } from './maps/nav.mjs';
 import { buildBVH } from './maps/physics.mjs';
 import { cleanCredits, downscaleColourTextures, formatManifest, imageHash, occluderVolume, protectedTextures, soupBounds } from './maps/pipeline.mjs';
 import { repairLayout } from './maps/repair.mjs';
@@ -182,6 +183,8 @@ async function runImport(io, srcDir) {
   const repaired = repairLayout(merged.manifest, bvh, occ.boxes, { addedSpawns: merged.addedSpawns, wantTeleports: merged.wantTeleports, rooms: derived.rooms });
   if (repaired.errors.length) throw new Error(`cannot repair the layout:\n  ${repaired.errors.join('\n  ')}`);
   const manifest = repaired.manifest;
+  const navOut = buildMapNav(bvh, manifest, { id });
+  manifest.zombieSpawns = navOut.zombieSpawns;
 
   const holderPrefixes = [manifest.lighting.lightmap?.holderPrefix ?? 'LMHOLD_', 'FLHOLD_'];
   const holders = three.holders.filter(n => holderPrefixes.some(p => n.startsWith(p)));
@@ -192,6 +195,7 @@ async function runImport(io, srcDir) {
   if (sanity.recall < 0.6) layout.errors.push(`occluders only block ${(sanity.recall * 100).toFixed(0)}% of the rays the collision mesh blocks`);
   const post = validateMapManifest(manifest);
   if (!post.ok) layout.errors.push(...post.errors.map(e => `manifest: ${e}`));
+  if (navOut.stats.nodes === 0) layout.errors.push('nav grid is empty');
   if (layout.errors.length > 0) throw new Error(`validation failed:\n  ${layout.errors.join('\n  ')}`);
 
   const creditsSrc = join(srcDir, 'CREDITS.md');
@@ -230,6 +234,7 @@ async function runImport(io, srcDir) {
     `spawns: ${manifest.spawns.length} (${manifest.spawns.filter(s => s.pos[2] > 15.2 || Math.abs(s.pos[0]) > 15.2).length} outside the building); teleports: ${manifest.teleports.length} (${manifest.teleports.map(t => t.id).join(', ')})`,
     `duel: spawn0 ${fmt(s0.pos)} yaw ${s0.yaw} / spawn1 ${fmt(s1.pos)} yaw ${s1.yaw}; ${dist.toFixed(2)} m; LOS ${losClear ? 'clear' : 'BLOCKED'} (${los.length} eye->chest/head rays vs BVH and ${occ.boxes.length} occluders)`,
     `occluders: ${occ.boxes.length} (${occ.stats.walls} walls, ${occ.stats.slabs} slabs, ${occ.stats.dropped} dropped by cap); sanity recall ${(sanity.recall * 100).toFixed(0)}% of ${sanity.meshBlocked} blocked rays`,
+    `nav: ${navOut.stats.nodes} nodes, ${navOut.stats.comps} components (largest ${navOut.stats.largest}); zombie spawns ${navOut.zombieSpawns.length}${navOut.stats.picked ? ` (${navOut.stats.picked} auto-picked)` : ''}`,
     `street spots: ${derived.rooms.filter(isStreetSpot).map(r => `${r.name} ${fmt(r.pos)}`).join('; ') || 'none'}`,
   ];
   for (const n of layout.notes) lines.push(`check: ${n}`);
@@ -249,6 +254,7 @@ async function runImport(io, srcDir) {
   if (writeIfChanged(manifestPath, manifestText)) wrote.push('map.json');
   if (credits !== null && writeIfChanged(join(dir, 'CREDITS.md'), credits)) wrote.push('CREDITS.md');
   if (writeIfChanged(importPath, importText)) wrote.push('import.json');
+  if (writeIfChanged(join(dir, 'nav.json'), navText(navOut.nav))) wrote.push('nav.json');
   if (ensureIndex(id)) wrote.push('../index.json');
   console.log(`maps/${id}: ${wrote.length ? `wrote ${wrote.join(', ')}` : 'all outputs unchanged'}`);
 }

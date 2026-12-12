@@ -2,6 +2,8 @@ export interface ScoreRow {
   name: string;
   kills: number;
   deaths: number;
+  zombieKills: number;
+  score: number;
   local: boolean;
   alive: boolean;
 }
@@ -30,6 +32,11 @@ export class Hud {
   private readonly flashEl: HTMLDivElement;
   private readonly net: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
+  private readonly staminaBar: HTMLDivElement;
+  private readonly staminaBox: HTMLDivElement;
+  private readonly waveEl: HTMLDivElement;
+  private lastStamina = -1;
+  private lastWave = '';
   private hitT = 0;
   private flashT = 0;
   private toastT = 0;
@@ -52,10 +59,14 @@ export class Hud {
     this.hp = el('div', 'hp-num', hpBox, '100');
     const track = el('div', 'hp-track', hpBox);
     this.hpBar = el('div', 'hp-bar', track);
+    this.staminaBox = el('div', 'stamina-track', hpBox);
+    this.staminaBar = el('div', 'stamina-bar', this.staminaBox);
     const ammoBox = el('div', 'ammo-box plate', this.root);
     this.weapon = el('div', 'weapon-name', ammoBox, '');
     this.ammo = el('div', 'ammo-num', ammoBox, '0');
     this.kills = el('div', 'kills plate', this.root, 'K 0');
+    this.waveEl = el('div', 'wave plate', this.root, '');
+    this.waveEl.style.display = 'none';
     this.net = el('div', 'net micro', this.root, '');
     this.feed = el('div', 'killfeed', this.root);
     this.board = el('div', 'scoreboard plate', this.root);
@@ -63,7 +74,7 @@ export class Hud {
     const table = el('table', 'sb-table', this.board);
     const head = el('thead', '', table);
     const hr = el('tr', '', head);
-    for (const h of ['#', 'PLAYER', 'K', 'D']) el('th', '', hr, h);
+    for (const h of ['#', 'PLAYER', 'K', 'D', 'ZK', 'SCORE']) el('th', '', hr, h);
     this.boardBody = el('tbody', '', table);
     this.death = el('div', 'death', this.root);
     el('div', 'death-title', this.death, 'ELIMINATED');
@@ -91,6 +102,26 @@ export class Hud {
     this.ammo.textContent = reloading ? 'RELOADING' : `${ammo} / ${mag}`;
     this.ammo.dataset.low = !reloading && ammo <= Math.ceil(mag / 4) ? '1' : '0';
     this.weapon.textContent = name;
+  }
+
+  setStamina(frac: number, exhausted: boolean): void {
+    const v = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+    const key = v + (exhausted ? 1000 : 0);
+    if (key === this.lastStamina) return;
+    this.lastStamina = key;
+    this.staminaBar.style.transform = `scaleX(${v / 100})`;
+    this.staminaBox.dataset.exhausted = exhausted ? '1' : '0';
+  }
+
+  setWave(text: string): void {
+    if (text === this.lastWave) return;
+    this.lastWave = text;
+    this.waveEl.textContent = text;
+    this.waveEl.style.display = text ? 'block' : 'none';
+  }
+
+  get waveText(): string {
+    return this.lastWave;
   }
 
   setKills(k: number): void {
@@ -152,16 +183,16 @@ export class Hud {
   }
 
   setBoard(rows: ScoreRow[]): void {
-    const sorted = [...rows].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name));
-    const key = sorted.map(r => `${r.name}:${r.kills}:${r.deaths}:${r.local ? 1 : 0}:${r.alive ? 1 : 0}`).join('|');
+    const sorted = [...rows].sort((a, b) => b.score - a.score || b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name));
+    const key = sorted.map(r => `${r.name}:${r.kills}:${r.deaths}:${r.zombieKills}:${r.score}:${r.local ? 1 : 0}:${r.alive ? 1 : 0}`).join('|');
     if (key === this.boardKey) return;
     this.boardKey = key;
-    this.rows = sorted.map((r, i) => `${i + 1} ${r.name} ${r.kills} ${r.deaths}`);
+    this.rows = sorted.map((r, i) => `${i + 1} ${r.name} ${r.kills} ${r.deaths} ${r.zombieKills} ${r.score}`);
     this.boardBody.replaceChildren(...sorted.map((r, i) => {
       const tr = document.createElement('tr');
       if (r.local) tr.className = 'me';
       if (!r.alive) tr.classList.add('dead');
-      for (const v of [String(i + 1), r.name, String(r.kills), String(r.deaths)]) {
+      for (const v of [String(i + 1), r.name, String(r.kills), String(r.deaths), String(r.zombieKills), String(r.score)]) {
         const td = document.createElement('td');
         td.textContent = v;
         tr.appendChild(td);

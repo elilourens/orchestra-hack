@@ -13,4 +13,7 @@ export default __t.row({
     respawnAt: __t.timestamp().name("respawn_at"),
     spawnSeq: __t.u32().name("spawn_seq"),
     lastKiller: __t.string().name("last_killer"),
+    zombieKills: __t.u32().name("zombie_kills"),
+    score: __t.u32(),
+    characterUrl: __t.string().name("character_url"),
 });

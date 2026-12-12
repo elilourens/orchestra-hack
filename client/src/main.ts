@@ -25,6 +25,7 @@ function storedToken(): string | undefined {
 
 const net = new Net(cfg.stdbUrl, cfg.db);
 const game = new Game(canvas, net, overlay, cfg.quality);
+game.mode = cfg.mode;
 if (cfg.scale !== null) {
   game.fixedScale = cfg.scale;
   game.setRenderScale(cfg.scale);

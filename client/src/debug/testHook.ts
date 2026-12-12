@@ -1,11 +1,14 @@
-import type { GeneratorId } from '@oh/shared';
+import { STAMINA_MAX, type GameMode, type GeneratorId } from '@oh/shared';
 import type { Game } from '../game/game.ts';
 
 export interface TestHook {
   ready: boolean;
   errors: string[];
   state(): unknown;
-  join(mapId: string, spawnHint: number): Promise<boolean>;
+  join(mapId: string, spawnHint: number, mode?: GameMode): Promise<boolean>;
+  aimAtZombie(zombieId: string, zone: 'head' | 'body'): boolean;
+  zombies(): unknown[];
+  resetMaxSpeed(): void;
   setKey(code: string, down: boolean): void;
   look(yaw: number, pitch: number): void;
   aimAt(playerId: string, zone: 'head' | 'body'): boolean;
@@ -48,6 +51,21 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
         scoreboardVisible: game.hud.boardShown,
         killFeed: game.hud.feedTexts,
         hits: game.hits,
+        mode: game.net.mode,
+        score: me?.score ?? 0,
+        zombieKills: me?.zombieKills ?? 0,
+        zombieHits: game.zombieHits,
+        lastKiller: me?.lastKiller ?? '',
+        stamina: game.stamina.value / STAMINA_MAX,
+        exhausted: game.stamina.exhausted,
+        sprinting: game.sprinting,
+        grounded: game.move.grounded,
+        crouch: game.move.crouch,
+        maxSpeedSeen: game.maxSpeedSeen,
+        wave: game.net.wave ?? null,
+        waveText: game.hud.waveText,
+        zombieCount: game.horde.visible,
+        characterUrl: me?.characterUrl ?? '',
         fps: game.fps,
         renderScale: game.renderScale,
         rtt: game.net.rtt,
@@ -57,8 +75,8 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
         render: { calls: game.renderer.info.render.calls, triangles: game.renderer.info.render.triangles, programs: game.renderer.info.programs?.length ?? 0, geometries: game.renderer.info.memory.geometries, textures: game.renderer.info.memory.textures },
       };
     },
-    async join(mapId, spawnHint) {
-      await game.enter(mapId, spawnHint);
+    async join(mapId, spawnHint, mode) {
+      await game.enter(mapId, spawnHint, undefined, mode ?? game.mode);
       return !!game.net.me?.alive;
     },
     setKey(code, down) {
@@ -69,6 +87,15 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     },
     aimAt(id, zone) {
       return game.aimAt(id, zone);
+    },
+    aimAtZombie(id, zone) {
+      return game.aimAtZombie(id, zone);
+    },
+    zombies() {
+      return game.zombieStates();
+    },
+    resetMaxSpeed() {
+      game.maxSpeedSeen = 0;
     },
     fire() {
       return game.fireOnce();

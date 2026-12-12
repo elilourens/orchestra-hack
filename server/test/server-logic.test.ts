@@ -26,6 +26,8 @@ const map: ServerMap = {
   bounds: { min: [-50, -10, -50], max: [50, 20, 50] },
   killZ: -8,
   occluders: [{ min: [-2, 0, -6], max: [2, 3, -5] }],
+  zombieSpawns: [],
+  nav: null,
 };
 
 const p = (x: number, y: number, z: number) => ({ x, y, z });

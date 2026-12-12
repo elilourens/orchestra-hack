@@ -2,9 +2,11 @@ import { DbConnectionBuilder as __DbConnectionBuilder, DbConnectionImpl as __DbC
 import EquipWeaponReducer from "./equip_weapon_reducer";
 import FireReducer from "./fire_reducer";
 import JoinMatchReducer from "./join_match_reducer";
+import JoinMatchModeReducer from "./join_match_mode_reducer";
 import LeaveMatchReducer from "./leave_match_reducer";
 import RegisterWeaponReducer from "./register_weapon_reducer";
 import ReloadReducer from "./reload_reducer";
+import SetCharacterReducer from "./set_character_reducer";
 import SetNameReducer from "./set_name_reducer";
 import UpdatePoseReducer from "./update_pose_reducer";
 import HitEventRow from "./hit_event_table";
@@ -13,7 +15,10 @@ import PlayerRow from "./player_table";
 import PoseRow from "./pose_table";
 import ProjectileRow from "./projectile_table";
 import ShotEventRow from "./shot_event_table";
+import WaveRow from "./wave_table";
 import WeaponRow from "./weapon_table";
+import ZombieRow from "./zombie_table";
+import ZombieHitRow from "./zombie_hit_table";
 const tablesSchema = __schema({
     hitEvent: __table({
         name: 'hit_event',
@@ -27,13 +32,13 @@ const tablesSchema = __schema({
             { accessor: 'id', name: 'match_id_idx_btree', algorithm: 'btree', columns: [
                     'id',
                 ] },
-            { accessor: 'mapId', name: 'match_map_id_idx_btree', algorithm: 'btree', columns: [
-                    'mapId',
+            { accessor: 'key', name: 'match_key_idx_btree', algorithm: 'btree', columns: [
+                    'key',
                 ] },
         ],
         constraints: [
             { name: 'match_id_key', constraint: 'unique', columns: ['id'] },
-            { name: 'match_map_id_key', constraint: 'unique', columns: ['mapId'] },
+            { name: 'match_key_key', constraint: 'unique', columns: ['key'] },
         ],
     }, MatchRow),
     player: __table({
@@ -78,6 +83,17 @@ const tablesSchema = __schema({
         constraints: [],
         event: true,
     }, ShotEventRow),
+    wave: __table({
+        name: 'wave',
+        indexes: [
+            { accessor: 'matchId', name: 'wave_match_id_idx_btree', algorithm: 'btree', columns: [
+                    'matchId',
+                ] },
+        ],
+        constraints: [
+            { name: 'wave_match_id_key', constraint: 'unique', columns: ['matchId'] },
+        ],
+    }, WaveRow),
     weapon: __table({
         name: 'weapon',
         indexes: [
@@ -92,8 +108,28 @@ const tablesSchema = __schema({
             { name: 'weapon_id_key', constraint: 'unique', columns: ['id'] },
         ],
     }, WeaponRow),
+    zombie: __table({
+        name: 'zombie',
+        indexes: [
+            { accessor: 'id', name: 'zombie_id_idx_btree', algorithm: 'btree', columns: [
+                    'id',
+                ] },
+            { accessor: 'matchId', name: 'zombie_match_id_idx_btree', algorithm: 'btree', columns: [
+                    'matchId',
+                ] },
+        ],
+        constraints: [
+            { name: 'zombie_id_key', constraint: 'unique', columns: ['id'] },
+        ],
+    }, ZombieRow),
+    zombieHit: __table({
+        name: 'zombie_hit',
+        indexes: [],
+        constraints: [],
+        event: true,
+    }, ZombieHitRow),
 });
-const reducersSchema = __reducers(__reducerSchema("equip_weapon", EquipWeaponReducer), __reducerSchema("fire", FireReducer), __reducerSchema("join_match", JoinMatchReducer), __reducerSchema("leave_match", LeaveMatchReducer), __reducerSchema("register_weapon", RegisterWeaponReducer), __reducerSchema("reload", ReloadReducer), __reducerSchema("set_name", SetNameReducer), __reducerSchema("update_pose", UpdatePoseReducer));
+const reducersSchema = __reducers(__reducerSchema("equip_weapon", EquipWeaponReducer), __reducerSchema("fire", FireReducer), __reducerSchema("join_match", JoinMatchReducer), __reducerSchema("join_match_mode", JoinMatchModeReducer), __reducerSchema("leave_match", LeaveMatchReducer), __reducerSchema("register_weapon", RegisterWeaponReducer), __reducerSchema("reload", ReloadReducer), __reducerSchema("set_character", SetCharacterReducer), __reducerSchema("set_name", SetNameReducer), __reducerSchema("update_pose", UpdatePoseReducer));
 const proceduresSchema = __procedures();
 const REMOTE_MODULE = {
     versionInfo: {
