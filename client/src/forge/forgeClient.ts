@@ -1,4 +1,4 @@
-import type { ForgeHealth, GenerateResult, GeneratorId, WeaponStats } from '@oh/shared';
+import type { CharacterResult, ForgeHealth, GenerateResult, GeneratorId, WeaponStats } from '@oh/shared';
 import type { Game } from '../game/game.ts';
 
 export interface ForgedWeapon {
@@ -52,4 +52,20 @@ export async function forgeAndEquip(game: Game, base: string, prompt: string, ge
     fit: res.fit,
     forgeStats: res.stats,
   };
+}
+
+export async function forgeAndWearCharacter(game: Game, base: string, prompt: string, generator?: GeneratorId): Promise<CharacterResult> {
+  const body: Record<string, unknown> = { prompt };
+  if (generator) body.generator = generator;
+  const r = await fetch(`${base}/api/forge/character`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`forge returned ${r.status}`);
+  const res = (await r.json()) as CharacterResult;
+  await game.net.registerCharacter(res.name, res.glbUrl, res.generator, prompt, true);
+  const deadline = performance.now() + 5000;
+  while (performance.now() < deadline) {
+    if (game.net.me?.characterUrl === res.glbUrl) break;
+    await new Promise(r2 => setTimeout(r2, 50));
+  }
+  if (game.net.me?.characterUrl !== res.glbUrl) throw new Error('character was not equipped');
+  return res;
 }

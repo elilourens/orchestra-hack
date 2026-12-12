@@ -73,6 +73,9 @@ export interface RemoteState {
   deaths: number;
   pos: { x: number; y: number; z: number };
   crouch: boolean;
+  weaponId: string;
+  weaponGlb: string;
+  characterGlb: string;
 }
 
 export interface ZombieState {
@@ -633,7 +636,20 @@ export class Game {
       const buf = this.net.remotes.get(p.id);
       const s = this.snap;
       const ok = buf ? buf.sample(tRender, s) : false;
-      out.push({ id: p.id, name: p.name, alive: p.alive, hp: p.hp, kills: p.kills, deaths: p.deaths, pos: ok ? { x: s.x, y: s.y, z: s.z } : { x: NaN, y: NaN, z: NaN }, crouch: ok ? (s.flags & POSE_FLAG_CROUCH) !== 0 : false });
+      const av = this.avatars.get(p.id);
+      out.push({
+        id: p.id,
+        name: p.name,
+        alive: p.alive,
+        hp: p.hp,
+        kills: p.kills,
+        deaths: p.deaths,
+        pos: ok ? { x: s.x, y: s.y, z: s.z } : { x: NaN, y: NaN, z: NaN },
+        crouch: ok ? (s.flags & POSE_FLAG_CROUCH) !== 0 : false,
+        weaponId: p.weaponId.toString(),
+        weaponGlb: av?.weaponUrl ?? '',
+        characterGlb: av?.characterUrl ?? '',
+      });
     }
     return out;
   }
@@ -700,6 +716,9 @@ export class Game {
         this.scene.add(a.group);
       }
       a.setName(p.name);
+      const w = this.net.weapon(p.weaponId);
+      a.setWeapon(w?.glbUrl ?? '', w?.stats.weaponClass ?? null);
+      a.setCharacter(p.characterUrl);
       const buf = this.net.remotes.get(p.id);
       if (buf && buf.sample(tRender, this.snap)) a.apply(this.snap, p.alive);
       else a.group.visible = false;

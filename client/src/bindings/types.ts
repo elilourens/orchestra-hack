@@ -1,4 +1,13 @@
 import { TypeBuilder as __TypeBuilder, t as __t, type AlgebraicTypeType as __AlgebraicTypeType, type Infer as __Infer, } from "spacetimedb";
+export const Character = __t.object("Character", {
+    id: __t.u64(),
+    owner: __t.identity(),
+    name: __t.string(),
+    glbUrl: __t.string(),
+    generator: __t.string(),
+    prompt: __t.string(),
+});
+export type Character = __Infer<typeof Character>;
 export const Combat = __t.object("Combat", {
     identity: __t.identity(),
     ammo: __t.u32(),

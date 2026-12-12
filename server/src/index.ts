@@ -140,6 +140,18 @@ const match = table(
   },
 );
 
+const character = table(
+  { name: 'character', public: true },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    owner: t.identity().index('btree'),
+    name: t.string(),
+    glbUrl: t.string(),
+    generator: t.string(),
+    prompt: t.string(),
+  },
+);
+
 const zombie = table(
   { name: 'zombie', public: true },
   {
@@ -340,6 +352,7 @@ const spacetimedb = schema({
   projectile,
   projectileTimer,
   respawnTimer,
+  character,
   zombie,
   zombieBrain,
   wave,
@@ -1168,4 +1181,38 @@ export const set_character = spacetimedb.reducer({ glbUrl: t.string() }, (ctx, {
   const p = requirePlayer(ctx);
   if (!validCharacterUrl(glbUrl)) throw new SenderError('bad character url');
   ctx.db.player.identity.update({ ...p, characterUrl: glbUrl });
+});
+
+const CHARACTERS_PER_OWNER = 30;
+
+export const register_character = spacetimedb.reducer(
+  { name: t.string(), glbUrl: t.string(), generator: t.string(), prompt: t.string(), equip: t.bool() },
+  (ctx, a) => {
+    const p = requirePlayer(ctx);
+    if (!a.glbUrl || !validCharacterUrl(a.glbUrl)) throw new SenderError('bad character url');
+    const mine: bigint[] = [];
+    for (const c of ctx.db.character.owner.filter(ctx.sender)) mine.push(c.id);
+    mine.sort((x, y) => (x < y ? -1 : 1));
+    while (mine.length >= CHARACTERS_PER_OWNER) ctx.db.character.id.delete(mine.shift()!);
+    ctx.db.character.insert({
+      id: 0n,
+      owner: ctx.sender,
+      name: sanitizePlayerName(a.name, 'Corgi'),
+      glbUrl: a.glbUrl,
+      generator: a.generator.replace(/[^a-z0-9:-]/gi, '').slice(0, 32) || 'unknown',
+      prompt: a.prompt.slice(0, 400),
+    });
+    if (a.equip) ctx.db.player.identity.update({ ...p, characterUrl: a.glbUrl });
+  },
+);
+
+export const equip_character = spacetimedb.reducer({ characterId: t.u64() }, (ctx, { characterId }) => {
+  const p = requirePlayer(ctx);
+  if (characterId === 0n) {
+    ctx.db.player.identity.update({ ...p, characterUrl: '' });
+    return;
+  }
+  const c = ctx.db.character.id.find(characterId);
+  if (!c) throw new SenderError('no such character');
+  ctx.db.player.identity.update({ ...p, characterUrl: c.glbUrl });
 });

@@ -290,7 +290,7 @@ export function sanitizePlayerName(v: string, fallback: string): string {
 
 const GLB_URL_RE = /^\/api\/forge\/assets\/[A-Za-z0-9_-]{1,80}\.glb$/;
 const STARTER_WEAPON_RE = /^\/api\/forge\/starter\/weapons\/[a-z0-9-]{1,64}\.glb$/;
-const CHARACTER_URL_RE = /^\/api\/forge\/(assets\/[a-f0-9]{24}|starter\/characters\/[a-z0-9-]{1,64})\.glb$/;
+const CHARACTER_URL_RE = /^\/api\/forge\/(assets\/[A-Za-z0-9_-]{1,80}|starter\/characters\/[a-z0-9-]{1,64})\.glb$/;
 
 export function validCharacterUrl(url: string): boolean {
   return url === '' || CHARACTER_URL_RE.test(url);

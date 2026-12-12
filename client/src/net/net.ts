@@ -59,6 +59,15 @@ export interface ZombieHitView {
   z: number;
 }
 
+export interface CharacterView {
+  id: bigint;
+  owner: string;
+  name: string;
+  glbUrl: string;
+  generator: string;
+  prompt: string;
+}
+
 export interface MatchView {
   id: number;
   mapId: string;
@@ -160,6 +169,7 @@ export class Net {
   readonly zombies = new Map<string, ZombieView>();
   readonly waves = new Map<number, WaveView>();
   readonly matches = new Map<number, MatchView>();
+  readonly characters = new Map<string, CharacterView>();
   readonly clock = new ClockSync();
   localPose: LocalPoseView | null = null;
   localMatchId = 0;
@@ -245,13 +255,14 @@ export class Net {
               for (const w of conn.db.weapon.iter()) this.upsertWeapon(w);
               for (const p of conn.db.pose.iter()) this.upsertPose(p);
               for (const p of conn.db.projectile.iter()) this.upsertProjectile(p);
+              for (const c of conn.db.character.iter()) this.upsertCharacter(c);
               for (const m of conn.db.match.iter()) this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
               for (const z of conn.db.zombie.iter()) this.upsertZombie(z);
               for (const w of conn.db.wave.iter()) this.upsertWave(w);
               done();
             })
             .onError(() => done(new Error('subscription failed')))
-            .subscribe([tables.player, tables.pose, tables.weapon, tables.match, tables.hitEvent, tables.shotEvent, tables.projectile, tables.zombie, tables.wave, tables.zombieHit]);
+            .subscribe([tables.player, tables.pose, tables.weapon, tables.match, tables.hitEvent, tables.shotEvent, tables.projectile, tables.zombie, tables.wave, tables.zombieHit, tables.character]);
         })
         .onConnectError((_c, e) => done(e))
         .onDisconnect(() => {
@@ -293,6 +304,11 @@ export class Net {
     });
     db.match.onUpdate((_c, _o, m) => {
       this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
+    });
+    db.character.onInsert((_c, r) => this.upsertCharacter(r));
+    db.character.onUpdate((_c, _o, r) => this.upsertCharacter(r));
+    db.character.onDelete((_c, r) => {
+      this.characters.delete(r.id.toString());
     });
     db.zombie.onInsert((_c, r) => this.upsertZombie(r));
     db.zombie.onUpdate((_c, _o, r) => this.upsertZombie(r));
@@ -401,6 +417,10 @@ export class Net {
     this.projectiles.set(r.id.toString(), { id: r.id, owner: hex(r.owner), x: r.x, y: r.y, z: r.z, vx: r.vx, vy: r.vy, vz: r.vz, recvMs: performance.now() });
   }
 
+  private upsertCharacter(r: { id: bigint; owner: Identity; name: string; glbUrl: string; generator: string; prompt: string }): void {
+    this.characters.set(r.id.toString(), { id: r.id, owner: hex(r.owner), name: r.name, glbUrl: r.glbUrl, generator: r.generator, prompt: r.prompt });
+  }
+
   private upsertZombie(r: { id: bigint; matchId: number; x: number; y: number; z: number; yaw: number; hp: number; maxHp: number; speed: number; state: number; kind: number; atMicros: bigint }): void {
     const id = r.id.toString();
     let z = this.zombies.get(id);
@@ -446,6 +466,16 @@ export class Net {
   async joinMatch(mapId: string, spawnHint: number, mode: GameMode = DEFAULT_MODE): Promise<void> {
     if (!this.conn) throw new Error('not connected');
     await this.timed(this.conn.reducers.joinMatchMode({ mapId, mode, spawnHint }));
+  }
+
+  async registerCharacter(name: string, glbUrl: string, generator: string, prompt: string, equip: boolean): Promise<void> {
+    if (!this.conn) throw new Error('not connected');
+    await this.conn.reducers.registerCharacter({ name, glbUrl, generator, prompt, equip });
+  }
+
+  async equipCharacter(characterId: bigint): Promise<void> {
+    if (!this.conn) throw new Error('not connected');
+    await this.conn.reducers.equipCharacter({ characterId });
   }
 
   async setCharacter(glbUrl: string): Promise<void> {

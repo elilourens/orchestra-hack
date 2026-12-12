@@ -16,6 +16,7 @@ export interface TestHook {
   reload(): void;
   showScoreboard(v: boolean): void;
   forge(prompt: string, generator?: GeneratorId): Promise<unknown>;
+  forgeCharacter(prompt: string, generator?: GeneratorId): Promise<unknown>;
   equip(weaponId: string): Promise<boolean>;
   weapons(): unknown[];
   frameStats(): unknown;
@@ -109,6 +110,10 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     async forge(prompt, generator) {
       const { forgeAndEquip } = await import('../forge/forgeClient.ts');
       return forgeAndEquip(game, forgeBase, prompt, generator);
+    },
+    async forgeCharacter(prompt, generator) {
+      const { forgeAndWearCharacter } = await import('../forge/forgeClient.ts');
+      return forgeAndWearCharacter(game, forgeBase, prompt, generator);
     },
     async equip(weaponId) {
       await game.net.equipWeapon(BigInt(weaponId));

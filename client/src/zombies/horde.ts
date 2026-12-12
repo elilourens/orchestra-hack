@@ -55,8 +55,8 @@ export class Horde {
   readonly positions: { id: string; x: number; y: number; z: number; dead: boolean }[] = [];
 
   constructor(scene: Scene) {
-    const skin = new MeshLambertMaterial({ color: 0xffffff });
-    const cloth = new MeshLambertMaterial({ color: 0xffffff });
+    const skin = new MeshLambertMaterial({ color: 0xffffff, emissive: 0x2b3a24 });
+    const cloth = new MeshLambertMaterial({ color: 0xffffff, emissive: 0x1c1814 });
     const eyes = new MeshBasicMaterial({ color: 0xff3a1a, fog: false });
     const add = (geo: BufferGeometry, mat: Material, kind: Part['kind'], pivot: [number, number, number], offset: [number, number, number]) => {
       const mesh = new InstancedMesh(geo, mat, HORDE_CAPACITY);
