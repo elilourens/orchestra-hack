@@ -49,10 +49,12 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
         killFeed: game.hud.feedTexts,
         hits: game.hits,
         fps: game.fps,
+        renderScale: game.renderScale,
         rtt: game.net.rtt,
         rejected: game.net.rejected,
         lastFire: game.lastFireResult,
         map: game.map ? game.map.stats : null,
+        render: { calls: game.renderer.info.render.calls, triangles: game.renderer.info.render.triangles, programs: game.renderer.info.programs?.length ?? 0, geometries: game.renderer.info.memory.geometries, textures: game.renderer.info.memory.textures },
       };
     },
     async join(mapId, spawnHint) {

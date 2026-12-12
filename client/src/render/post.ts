@@ -78,6 +78,10 @@ export class PostChain {
     this.setSize(width, height);
   }
 
+  setPixelRatio(pr: number): void {
+    this.composer.setPixelRatio(pr);
+  }
+
   setSize(w: number, h: number): void {
     this.composer.setSize(w, h);
     this.bloom?.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));

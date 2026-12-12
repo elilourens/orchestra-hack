@@ -8,6 +8,7 @@ export interface ClientConfig {
   autoMap: string | null;
   forgeBase: string;
   fresh: boolean;
+  scale: number | null;
 }
 
 function readInt(v: string | null, fallback: number): number {
@@ -30,5 +31,6 @@ export function readConfig(search: string): ClientConfig {
     autoMap: q.get('map'),
     forgeBase: q.get('forge') ?? '',
     fresh: q.get('fresh') === '1',
+    scale: q.has('scale') ? Math.min(1, Math.max(0.25, Number(q.get('scale')) || 1)) : null,
   };
 }

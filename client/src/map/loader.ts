@@ -1,3 +1,4 @@
+import { chunkMesh } from './chunk.ts';
 import type {
   Mesh,
   MeshStandardMaterial,
@@ -31,7 +32,7 @@ export interface LoadedMap {
   world: BvhWorld;
   sky: Mesh | null;
   ambient: HemisphereLight;
-  stats: { meshes: number; tris: number; collisionTris: number; lightmapped: number };
+  stats: { meshes: number; tris: number; collisionTris: number; lightmapped: number; chunks: number };
   dispose(): void;
 }
 
@@ -170,6 +171,16 @@ export async function loadMap(manifest: MapManifest, renderer: WebGLRenderer, sc
     mesh.matrixAutoUpdate = false;
   }
   for (const o of toRemove) o.removeFromParent();
+  let chunked = 0;
+  for (const mesh of meshes) {
+    if (!mesh.visible || !mesh.parent) continue;
+    const parts = chunkMesh(mesh, 16, 4000);
+    if (!parts) continue;
+    const parent = mesh.parent;
+    for (const p of parts) parent.add(p);
+    parent.remove(mesh);
+    chunked += parts.length;
+  }
   const skyMesh = sky as Mesh | null;
   if (skyMesh) {
     const skyTex = holders.get('SKY') ?? ((skyMesh.material as MeshStandardMaterial).map ?? null);
@@ -237,7 +248,7 @@ export async function loadMap(manifest: MapManifest, renderer: WebGLRenderer, sc
     world,
     sky: skyMesh,
     ambient,
-    stats: { meshes: meshes.length, tris: Math.round(tris), collisionTris: Math.round(soup.triangles), lightmapped },
+    stats: { meshes: meshes.length, tris: Math.round(tris), collisionTris: Math.round(soup.triangles), lightmapped, chunks: chunked },
     dispose() {
       scene.remove(root);
       scene.remove(ambient);
