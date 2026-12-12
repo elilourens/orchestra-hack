@@ -26,6 +26,7 @@ export interface BpyConfig {
   judgeModel: string;
   judgeMin: number;
   jobBudgetUsd: number;
+  deadline?: number;
 }
 
 function effortOf(v: string): Effort | null {
@@ -204,6 +205,7 @@ export async function runBpyPipeline(prompt: string, kind: AssetKind, cfg: BpyCo
     if (round > 0) {
       if (!best || !needsRevision(best, cfg)) break;
       if (spent >= cfg.jobBudgetUsd) break;
+      if (cfg.deadline !== undefined && Date.now() > cfg.deadline) break;
     }
     roundsRun++;
     const content =

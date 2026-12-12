@@ -16,3 +16,21 @@ Personal, non-commercial project. Every asset here is original work generated fo
 | frost-wyvern-crossbow | Frost Wyvern Crossbow | claude-sonnet-5-5 |
 | cinder-plasma-minigun | Cinder Plasma Minigun | claude-opus-5-5 |
 | rimefang-ice-staff | Rimefang Ice Staff | claude-fable-5-2 |
+
+## Generated with the live forge pipeline
+
+| kind | slug | name | script model | tris |
+| --- | --- | --- | --- | --- |
+| weapon | bonesaw-shotgun | Hunter's Bonesaw | claude-opus-5-5 | 4302 |
+| weapon | ectoplasm-ghost-pistol | Ectoplasm Revenant | claude-opus-5-5 | 4828 |
+| weapon | gravedigger-blunderbuss | Gravedigger's Wake | claude-opus-5-5 | 3022 |
+| weapon | plague-beak-crossbow | Pestilent Corvid | claude-opus-5-5 | 5248 |
+| weapon | rebar-harpoon-gun | Outboard Gutspear | claude-opus-5-5 | 2964 |
+| weapon | road-flare-launcher | Roadside Sunburst | claude-opus-5-5 | 2656 |
+| weapon | rusty-nailgun-smg | Rust Drum Riveter | claude-opus-5-5 | 5266 |
+| weapon | silver-exorcist-revolver | Absolution Silver | claude-opus-5-5 | 3964 |
+| weapon | tally-mark-sniper | Tallyman's Last Word | claude-opus-5-5 | 3676 |
+| character | hazmat-scavenger | Hazmat Scavenger | claude-opus-5-5 | 9200 |
+| character | longcoat-zombie-hunter | Bandolier Gravewarden | claude-opus-5-5 | 6192 |
+| character | night-shift-nurse | Night Shift Nurse | claude-opus-5-5 | 8770 |
+| character | rain-slicker-corgi | Corgi Slicker Survivor | claude-opus-5-5 | 7944 |
