@@ -109,9 +109,9 @@ describe('derived metrics', () => {
     expect(m.oneShotHead).toBe(true);
     const at10 = m.ranges.find(r => r.dist === 10)!;
     expect(at10.shotsToKill).toBe(2);
-    expect(at10.zombies.walker).toBe(0);
-    expect(at10.zombies.brute).toBeCloseTo(interval, 6);
-    expect(at10.zombies.tank).toBeCloseTo(4 * interval, 6);
+    expect(at10.zombies.wave1).toBe(0);
+    expect(at10.zombies.wave10).toBeCloseTo(interval, 6);
+    expect(at10.zombies.wave20).toBeCloseTo(3 * interval, 6);
   });
 
   it('adds projectile flight time and never gets faster with range', () => {

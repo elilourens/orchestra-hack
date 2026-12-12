@@ -3,6 +3,10 @@ import { readConfig } from './config.ts';
 import { Net } from './net/net.ts';
 import { Game } from './game/game.ts';
 import { Landing } from './ui/landing.ts';
+import { installRangeLink, redirectIfRangeQuery } from './range/link.ts';
+
+installRangeLink();
+if (redirectIfRangeQuery()) await new Promise<never>(() => undefined);
 
 const cfg = readConfig(location.search);
 const app = document.getElementById('app')!;

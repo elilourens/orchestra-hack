@@ -1,5 +1,6 @@
 import type { CharacterResult, ForgeHealth, GenerateResult, GeneratorId, WeaponStats } from '@oh/shared';
 import type { Game } from '../game/game.ts';
+import { rememberForgedWeapon } from '../range/owned.ts';
 
 export interface ForgedWeapon {
   weaponId: string;
@@ -33,6 +34,7 @@ export async function forgeAndEquip(game: Game, base: string, prompt: string, ge
   const res = (await r.json()) as GenerateResult;
   onStatus?.('registering');
   const row = await game.net.registerWeapon(res.stats.name, res.stats, res.glbUrl, res.generator, prompt, res.receipt ?? '');
+  rememberForgedWeapon(row.stats, res.glbUrl, res.attach ? res.attach.muzzle : null);
   onStatus?.('equipping');
   await game.net.equipWeapon(row.id);
   const deadline = performance.now() + 15000;

@@ -4,6 +4,10 @@ import { mountUi } from '../app.ts';
 import { StdbBridge } from '../bridge/stdb.ts';
 import { parseWeaponKey } from '../bridge/stdbMap.ts';
 import { LazyGameHost } from './lazyHost.ts';
+import { installRangeLink, openRange, redirectIfRangeQuery } from '../../range/link.ts';
+
+installRangeLink();
+if (redirectIfRangeQuery()) await new Promise<never>(() => undefined);
 
 const cfg = readConfig(location.search);
 const app = document.getElementById('app') ?? document.body;
@@ -21,6 +25,7 @@ const host = new LazyGameHost({
   canvas,
   hudParent: legacyHud,
   quality: cfg.quality,
+  openRange,
   onGame: g => {
     const slot = window.__pw?.integrated as { loadedHost?: unknown } | undefined;
     if (slot) slot.loadedHost = g;

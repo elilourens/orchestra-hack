@@ -9,6 +9,7 @@ export interface LazyHostOptions {
   canvas: HTMLCanvasElement;
   hudParent: HTMLElement;
   quality: 'low' | 'high';
+  openRange?: () => void;
   onGame?: (host: IntegratedGame) => void;
 }
 
@@ -47,6 +48,10 @@ export class LazyGameHost implements GameHost {
   }
 
   async start(opts: StartOptions): Promise<void> {
+    if (opts.kind === 'range' && this.opts.openRange) {
+      this.opts.openRange();
+      return new Promise<never>(() => undefined);
+    }
     const host = await this.load();
     await host.start(opts);
   }
