@@ -1,8 +1,12 @@
-import { type GeneratorId, type GeneratorStatus, isGeneratorId } from '@oh/shared';
+import { type AssetKind, type ForgeStage, type GeneratorId, type GeneratorStatus, isGeneratorId } from '@oh/shared';
 import { type ForgeEnv, envStr } from './env.ts';
 import type { ConceptImage, GeneratedWeapon, GeneratorContext, WeaponGenerator } from './types.ts';
 
-export const DEFAULT_FALLBACK_CHAIN: GeneratorId[] = ['kit', 'primitives'];
+export const DEFAULT_FALLBACK_CHAIN: GeneratorId[] = ['bpy', 'kit', 'primitives'];
+
+export function supportsKind(gen: WeaponGenerator, kind: AssetKind): boolean {
+  return (gen.kinds ?? ['weapon']).includes(kind);
+}
 
 export function fallbackChain(env: ForgeEnv): GeneratorId[] {
   const raw = envStr(env, 'FORGE_FALLBACK_CHAIN', DEFAULT_FALLBACK_CHAIN.join(','));
@@ -26,16 +30,16 @@ export interface PlannedGenerator {
   status: GeneratorStatus;
 }
 
-export function planGenerators(requested: GeneratorId, generators: ReadonlyMap<GeneratorId, WeaponGenerator>, env: ForgeEnv, mock: boolean): { order: PlannedGenerator[]; skipped: GeneratorId[] } {
+export function planGenerators(requested: GeneratorId, generators: ReadonlyMap<GeneratorId, WeaponGenerator>, env: ForgeEnv, mock: boolean, kind: AssetKind = 'weapon'): { order: PlannedGenerator[]; skipped: GeneratorId[] } {
   const order: PlannedGenerator[] = [];
   const skipped: GeneratorId[] = [];
   for (const id of generatorOrder(requested, fallbackChain(env))) {
     const gen = generators.get(id);
-    if (!gen) {
+    if (!gen || !supportsKind(gen, kind)) {
       skipped.push(id);
       continue;
     }
-    const status = gen.status(env, mock);
+    const status = gen.status(env, mock, kind);
     if (!status.available) skipped.push(id);
     order.push({ gen, status });
   }
@@ -59,7 +63,12 @@ export interface RunOptions {
 }
 
 export async function runWithFallback(prompt: string, o: RunOptions): Promise<FallbackOutcome> {
-  const { order } = planGenerators(o.requested, o.generators, o.ctx.env, o.ctx.mock);
+  const kind = o.ctx.kind ?? 'weapon';
+  const say = (stage: ForgeStage, msg: string): void => {
+    if (o.ctx.stage) o.ctx.stage(stage, msg);
+    else o.status?.(msg);
+  };
+  const { order } = planGenerators(o.requested, o.generators, o.ctx.env, o.ctx.mock, kind);
   const fallbackFrom: GeneratorId[] = [];
   let concept: ConceptImage | null = null;
   let conceptTried = false;
@@ -67,22 +76,22 @@ export async function runWithFallback(prompt: string, o: RunOptions): Promise<Fa
   for (const { gen, status } of order) {
     if (!status.available) {
       fallbackFrom.push(gen.id);
-      o.status?.(`${gen.id} unavailable (${status.reason})`);
+      say('fallback', `${gen.id} unavailable (${status.reason})`);
       continue;
     }
     const needs = gen.concept === 'required' || (gen.concept === 'optional' && o.wantConcept);
     if (needs && !conceptTried) {
       conceptTried = true;
-      o.status?.('painting a concept image');
+      say('concept', 'painting a concept image');
       concept = await o.getConcept();
     }
     if (gen.concept === 'required' && !concept) {
       fallbackFrom.push(gen.id);
-      o.status?.(`${gen.id} skipped: no concept image`);
+      say('fallback', `${gen.id} skipped: no concept image`);
       continue;
     }
     try {
-      o.status?.(`generating with ${gen.id} (${status.mode})`);
+      say('script', `generating with ${gen.id} (${status.mode})`);
       const weapon = await gen.generate(prompt, { ...o.ctx, concept: needs ? concept : null });
       return { weapon, generator: gen.id, fallbackFrom, concept: needs ? concept : null };
     } catch (e) {
@@ -90,7 +99,7 @@ export async function runWithFallback(prompt: string, o: RunOptions): Promise<Fa
       lastError = (e as Error).message ?? String(e);
       fallbackFrom.push(gen.id);
       o.ctx.log(`${gen.id} failed: ${lastError}`);
-      o.status?.(`${gen.id} failed, falling back`);
+      say('fallback', `${gen.id} failed, falling back`);
     }
   }
   throw new Error(`all generators failed: ${lastError}`);

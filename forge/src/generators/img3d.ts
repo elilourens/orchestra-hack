@@ -15,8 +15,8 @@ import { primitiveParts } from './primitives.ts';
 export type Img3dSetting = 'fal' | 'off';
 
 export function img3dSetting(env: ForgeEnv): Img3dSetting {
-  const v = envStr(env, 'FORGE_IMG3D', 'fal').toLowerCase();
-  return v === 'off' || v === '0' || v === 'none' ? 'off' : 'fal';
+  const v = envStr(env, 'FORGE_IMG3D', 'off').toLowerCase();
+  return v === 'fal' || v === 'on' || v === '1' ? 'fal' : 'off';
 }
 
 export function img3dTargetTris(env: ForgeEnv): number {
@@ -41,7 +41,7 @@ export const img3dGenerator: WeaponGenerator = {
   id: 'img3d-fal',
   concept: 'required',
   status(env: ForgeEnv, mock: boolean): GeneratorStatus {
-    if (img3dSetting(env) === 'off') return { id: 'img3d-fal', available: false, mode: 'off', reason: 'FORGE_IMG3D=off' };
+    if (img3dSetting(env) === 'off') return { id: 'img3d-fal', available: false, mode: 'off', reason: 'off by default (set FORGE_IMG3D=fal)' };
     const concept = conceptStatus(env, mock);
     if (mock) {
       if (!concept.available) return { id: 'img3d-fal', available: false, mode: 'off', reason: `needs a concept image (${concept.reason})` };

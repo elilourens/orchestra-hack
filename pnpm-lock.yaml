@@ -62,12 +62,18 @@ importers:
       '@gltf-transform/extensions':
         specifier: ^4.5.1
         version: 4.5.1
+      '@gltf-transform/functions':
+        specifier: ^4.5.1
+        version: 4.5.1(@types/node@24.19.5)
       '@oh/shared':
         specifier: workspace:*
         version: link:../shared
       meshoptimizer:
         specifier: ^1.3.0
         version: 1.3.0
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
 
   server:
     dependencies:

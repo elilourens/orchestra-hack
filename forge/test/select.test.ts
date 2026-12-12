@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { GeneratorId } from '@oh/shared';
 import { ForgeService } from '../src/service.ts';
 import { primitivesGenerator } from '../src/generators/primitives.ts';
-import { bpyGenerator } from '../src/generators/bpy.ts';
 import { generatorOrder } from '../src/select.ts';
 import { MemoryCostLog } from '../src/costlog.ts';
 import type { WeaponGenerator } from '../src/types.ts';
@@ -34,7 +33,7 @@ describe('generator selection', () => {
   });
 
   it('falls back from an unavailable generator through the chain to primitives', async () => {
-    const svc = service([bpyGenerator, unavailable('kit'), primitivesGenerator]);
+    const svc = service([unavailable('bpy'), unavailable('kit'), primitivesGenerator]);
     const r = await svc.generate({ prompt: 'rusty scrap pistol', generator: 'bpy' });
     expect(r.requestedGenerator).toBe('bpy');
     expect(r.generator).toBe('primitives');

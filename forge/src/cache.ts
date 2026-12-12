@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { type GenerateResult, type GeneratorId, normalizePrompt } from '@oh/shared';
 
-export const CACHE_VERSION = 'forge-cache-v1';
+export const CACHE_VERSION = 'forge-cache-v2';
 
-export function cacheKey(prompt: string, generator: GeneratorId, mode: 'live' | 'mock', concept: boolean): string {
-  const material = [CACHE_VERSION, normalizePrompt(prompt), generator, mode, concept ? 'concept' : 'plain'].join('\u0000');
+export function cacheKey(prompt: string, generator: GeneratorId, mode: 'live' | 'mock', concept: boolean, variant = ''): string {
+  const material = [CACHE_VERSION, normalizePrompt(prompt), generator, mode, concept ? 'concept' : 'plain', variant].join('\u0000');
   return createHash('sha256').update(material).digest('hex');
 }
 
@@ -34,11 +34,11 @@ export class ForgeStore {
     mkdirSync(this.indexDir, { recursive: true });
   }
 
-  get(key: string): GenerateResult | null {
+  get<R extends { id: string } = GenerateResult>(key: string): R | null {
     const file = join(this.indexDir, `${key}.json`);
     if (!existsSync(file)) return null;
     try {
-      const r = JSON.parse(readFileSync(file, 'utf8')) as GenerateResult;
+      const r = JSON.parse(readFileSync(file, 'utf8')) as R;
       if (!ASSET_ID_RE.test(r.id) || !existsSync(this.glbPath(r.id)) || !existsSync(this.statsPath(r.id))) return null;
       return r;
     } catch {
@@ -46,7 +46,7 @@ export class ForgeStore {
     }
   }
 
-  put(key: string, result: GenerateResult): void {
+  put(key: string, result: { id: string }): void {
     atomicWrite(join(this.indexDir, `${key}.json`), JSON.stringify(result));
   }
 
