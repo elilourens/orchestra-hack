@@ -84,8 +84,27 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 
 ## BlendKit models (downloaded via the BlendKit API; BlendKit licence accepted by the owner for this personal project)
 
+- bk_015bc9a1dacb — BlendKit
+- bk_1723c3da3a04 — BlendKit
+- bk_21376616eb05 — BlendKit
+- bk_24107bdfb1ce — BlendKit
+- bk_2593726656f2 — BlendKit
+- bk_284f2a6ab717 — BlendKit
+- bk_34419b976648 — BlendKit
+- bk_35d9215a25e6 — BlendKit
+- bk_472b86ec165d — BlendKit
+- bk_5c48e96417cf — BlendKit
+- bk_814774a38e9a — BlendKit
+- bk_9d8168868b7d — BlendKit
+- bk_a88f3be31caa — BlendKit
+- bk_aa9e09236ea0 — BlendKit
+- bk_b4959e79b1b7 — BlendKit
+- bk_bf0159e54696 — BlendKit
 - Concrete bollard (bk_bollard) — https://www.blenderkit.com/asset-gallery-detail/bc8cfb8b-66b3-4340-b1ca-d69ca4f57a74/ — licence: cc_zero — author: Alexander Handjiev
 - Corgi in low poly style (bk_corgi) — https://www.blenderkit.com/asset-gallery-detail/9da771d2-befc-4f44-bf0c-af4352042ea1/ — licence: royalty_free — author: Dr. Carrrven
+- bk_d69d23c7074a — BlendKit
+- bk_e9b9ad052782 — BlendKit
+- bk_ef60fb472492 — BlendKit
 - bk_phonebox2 — BlendKit
 - Vintage Victorian Post Box (bk_postbox) — https://www.blenderkit.com/asset-gallery-detail/afbf8b52-9205-46a5-b56e-7c09e88f607d/ — licence: royalty_free — author: Davide Tirindelli
 - Plastic Road Barrier (bk_roadbarrier) — https://www.blenderkit.com/asset-gallery-detail/bf84b48c-9781-4a0b-9702-939e2cee5620/ — licence: royalty_free — author: REAL SCANS
@@ -101,6 +120,25 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 - Metal Plate (bkm_b050829a8830, used as texture set kMetalPlate) — https://www.blendkit.com/asset-gallery-detail/b050829a-8830-4802-8dc2-1c2278b773c0/ — CC0
 - Old Brick (bkm_63558c3091fa, used as texture set kOldBrick) — https://www.blendkit.com/asset-gallery-detail/63558c30-91fa-4744-97d6-e0f7cddb626c/ — CC0
 - Rough Plaster Brick (bkm_e89e7ddb7cbf, used as texture set kPlasterBrick) — https://www.blendkit.com/asset-gallery-detail/e89e7ddb-7cbf-4cf4-9187-d2f87a992661/ — CC0
+- Scan Broken road ground (bk_015bc9a1dacb) — https://www.blendkit.com/asset-gallery-detail/015bc9a1-dacb-4991-9a4d-5791f1be831f/ — CC0
+- Scan Street green electrical box (bk_1723c3da3a04) — https://www.blendkit.com/asset-gallery-detail/1723c3da-3a04-4d1d-aa1a-e86e0718ba95/ — CC0
+- Scan Lager broken road (bk_21376616eb05) — https://www.blendkit.com/asset-gallery-detail/21376616-eb05-4bf0-8e29-a01661962aee/ — CC0
+- Old rusty stove-Freepoly.org (bk_24107bdfb1ce) — https://www.blendkit.com/asset-gallery-detail/24107bdf-b1ce-40fb-9690-107d39d1637f/ — CC0
+- Street Sign (Photoscanned) (bk_2593726656f2) — https://www.blendkit.com/asset-gallery-detail/25937266-56f2-40b1-886d-6bef38cf0235/ — CC0
+- Old Tin Cabinet (bk_284f2a6ab717) — https://www.blendkit.com/asset-gallery-detail/284f2a6a-b717-48fc-b205-83f611fc6215/ — CC0
+- Pressure Gauge (bk_34419b976648) — https://www.blendkit.com/asset-gallery-detail/34419b97-6648-44fc-b062-0a1281cc27e7/ — CC0
+- Scan Street Road Block (bk_35d9215a25e6) — https://www.blendkit.com/asset-gallery-detail/35d9215a-25e6-43ea-b3ea-d9fb7d30f2ac/ — CC0
+- Scan Old broken road small rock (bk_472b86ec165d) — https://www.blendkit.com/asset-gallery-detail/472b86ec-165d-4aba-bd8b-2905c689ce5f/ — CC0
+- Scan Small rock broken road (bk_5c48e96417cf) — https://www.blendkit.com/asset-gallery-detail/5c48e964-17cf-4ef9-b07b-4e7438dafc38/ — CC0
+- Scan abandoned corners of the street (bk_814774a38e9a) — https://www.blendkit.com/asset-gallery-detail/814774a3-8e9a-490b-95c7-81c69fbb7cb9/ — CC0
+- Broken brick (bk_9d8168868b7d) — https://www.blendkit.com/asset-gallery-detail/9d816886-8b7d-4108-b225-f27f6a9c3f72/ — CC0
+- Scan Broken road white (bk_a88f3be31caa) — https://www.blendkit.com/asset-gallery-detail/a88f3be3-1caa-4c4e-ba1d-e671a926b58c/ — CC0
+- Modular Industrial Pipes (bk_aa9e09236ea0) — https://www.blendkit.com/asset-gallery-detail/aa9e0923-6ea0-4af7-bd8a-939da192a930/ — CC0
+- Scan Street road broken (bk_b4959e79b1b7) — https://www.blendkit.com/asset-gallery-detail/b4959e79-b1b7-4753-9f71-5a2411e1dd15/ — CC0
+- Scan Broken Bracket (bk_bf0159e54696) — https://www.blendkit.com/asset-gallery-detail/bf0159e5-4696-468b-b027-286e07f34082/ — CC0
+- Scan Broken brick red wall (bk_d69d23c7074a) — https://www.blendkit.com/asset-gallery-detail/d69d23c7-074a-4cb5-ba19-3f93e99166df/ — CC0
+- Scan Rusty Jar 02 (bk_e9b9ad052782) — https://www.blendkit.com/asset-gallery-detail/e9b9ad05-2782-4a48-8e51-adf06b7af5e3/ — CC0
+- Scan Broken stone roadblock (bk_ef60fb472492) — https://www.blendkit.com/asset-gallery-detail/ef60fb47-2492-497a-a5c6-a9f2267e1031/ — CC0
 
 ## Code
 
