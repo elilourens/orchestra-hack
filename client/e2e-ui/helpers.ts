@@ -61,3 +61,30 @@ export async function auditAtWidths(page: Page, name: string, prepare: (page: Pa
     await shot(page, name);
   }
 }
+
+type MockTarget = 'game' | 'bridge';
+
+export async function mockCall(page: Page, target: MockTarget, method: string, ...args: unknown[]): Promise<unknown> {
+  return page.evaluate(
+    ([t, m, a]) => {
+      const obj = (window.__pw?.mock as Record<string, unknown> | undefined)?.[t as string] as Record<string, (...x: unknown[]) => unknown> | undefined;
+      if (!obj || typeof obj[m as string] !== 'function') throw new Error(`no mock ${String(t)}.${String(m)}`);
+      const out = obj[m as string]!(...(a as unknown[]));
+      return out instanceof Promise ? out.then(() => null) : (out ?? null);
+    },
+    [target, method, args] as const,
+  );
+}
+
+export async function startMockMatch(page: Page, kind: 'match' | 'range' = 'match'): Promise<void> {
+  await page.evaluate(async k => {
+    const ui = window.__pw!.ui!;
+    if (k === 'range') {
+      await ui.ctx.game.start({ kind: 'range', matchId: null, mapId: 'corgi-horror', mode: 'zombies' });
+      ui.ctx.go('game', { kind: 'range' });
+    } else {
+      await ui.ctx.playMatch('m1');
+    }
+  }, kind);
+  await expectScreen(page, 'game');
+}

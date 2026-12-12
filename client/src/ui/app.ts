@@ -63,6 +63,10 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
   const banner = h('div', { class: 'ui-banner', hidden: true, testid: 'conn-banner' });
   const root = h('div', { class: 'ui-root', 'data-layer': 'menu', testid: 'ui-root' }, h('div', { class: 'ui-backdrop', 'aria-hidden': 'true' }), layer, banner, toasts);
   host.append(root);
+  const bannerSize = new ResizeObserver(() => {
+    root.style.setProperty('--banner-h', `${Math.ceil(banner.getBoundingClientRect().height)}px`);
+  });
+  bannerSize.observe(banner);
 
   const selection = new Signal<Selection>(loadSelection());
   scope.add(
@@ -181,6 +185,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     o.bridge.connection.subscribe(c => {
       if (c.kind === 'offline' && current !== 'error') {
         banner.hidden = false;
+        root.dataset.banner = '';
         banner.replaceChildren(
           alertBox(`Disconnected: ${c.reason}`, {
             label: 'Retry',
@@ -192,6 +197,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
         );
       } else {
         banner.hidden = true;
+        delete root.dataset.banner;
         banner.replaceChildren();
       }
       if (c.kind === 'error' && current !== 'error') ctx.go('error');
@@ -214,6 +220,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     destroy() {
       for (const s of screens.values()) s.leave?.();
       scope.dispose();
+      bannerSize.disconnect();
       root.remove();
     },
   };

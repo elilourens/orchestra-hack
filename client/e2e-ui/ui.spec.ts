@@ -111,7 +111,6 @@ test.describe('error and disconnect', () => {
       async p => {
         await expect(p.getByTestId('conn-banner')).toBeVisible();
       },
-      { scope: '[data-testid="conn-banner"]' },
     );
   });
 });
