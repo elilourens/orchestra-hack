@@ -4,7 +4,7 @@ import type { ForgeEnv } from './env.ts';
 export interface ConceptImage {
   mime: string;
   data: Uint8Array;
-  provider: 'openai' | 'mock';
+  provider: 'openai' | 'fal' | 'mock';
   model: string;
   costUsd: number;
 }

@@ -3,7 +3,7 @@ import { type ForgeEnv, envInt, envStr, scrubSecrets, stripControl } from '../en
 import { Canvas, encodePng, imageMimeOf, type RGB8 } from '../geometry/png.ts';
 import type { ConceptImage, CostLog } from '../types.ts';
 
-export type ConceptProvider = 'openai' | 'mock' | 'off';
+export type ConceptProvider = 'openai' | 'fal' | 'mock' | 'off';
 
 export interface ConceptStatus {
   provider: ConceptProvider;
@@ -13,11 +13,18 @@ export interface ConceptStatus {
 
 export const DEFAULT_OPENAI_IMAGE_MODEL = 'gpt-image-2.6-flare';
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_FAL_IMAGE_MODEL = 'fal-ai/flux/schnell';
+export const DEFAULT_FAL_RUN_URL = 'https://fal.run';
 
 export function conceptStatus(env: ForgeEnv, mock: boolean): ConceptStatus {
   const raw = envStr(env, 'FORGE_CONCEPT_PROVIDER', '').toLowerCase();
   if (raw === 'off' || raw === '0' || raw === 'none') return { provider: 'off', available: false, reason: 'FORGE_CONCEPT_PROVIDER=off' };
   if (mock || raw === 'mock') return { provider: 'mock', available: true, reason: 'mock concept image (generated PNG)' };
+  const wantFal = raw === 'fal' || (raw === '' && !env.keys.openai && Boolean(env.keys.fal));
+  if (wantFal) {
+    if (!env.keys.fal) return { provider: 'fal', available: false, reason: 'no FAL_KEY in forge.env' };
+    return { provider: 'fal', available: true, reason: `${envStr(env, 'FORGE_CONCEPT_FAL_MODEL', DEFAULT_FAL_IMAGE_MODEL)} (${envStr(env, 'FORGE_CONCEPT_MODE', 'hero')})` };
+  }
   if (!env.keys.openai) return { provider: 'openai', available: false, reason: 'no OPENAI_API_KEY in forge.env' };
   return { provider: 'openai', available: true, reason: `${envStr(env, 'FORGE_CONCEPT_MODEL', DEFAULT_OPENAI_IMAGE_MODEL)} (${envStr(env, 'FORGE_CONCEPT_MODE', 'hero')})` };
 }
@@ -141,6 +148,45 @@ export async function openaiImage(prompt: string, o: OpenAiImageOptions): Promis
   return { bytes, mime, model: typeof json?.model === 'string' && json.model ? json.model : o.model, costUsd: openaiCostFromUsage(json?.usage) ?? PRICE_BY_QUALITY[o.quality] ?? 0.034 };
 }
 
+export interface FalImageOptions {
+  key: string;
+  runUrl: string;
+  model: string;
+  imageSize: string;
+  signal: AbortSignal;
+  fetch?: typeof fetch;
+}
+
+const FAL_PRICE_BY_MODEL: Record<string, number> = { 'fal-ai/flux/schnell': 0.003, 'fal-ai/flux/dev': 0.025, 'fal-ai/flux-pro/v1.1': 0.04 };
+
+export async function falImage(prompt: string, o: FalImageOptions): Promise<{ bytes: Uint8Array; mime: string; model: string; costUsd: number }> {
+  const f = o.fetch ?? fetch;
+  const res = await f(`${o.runUrl.replace(/\/+$/, '')}/${o.model}`, {
+    method: 'POST',
+    headers: { authorization: `Key ${o.key}`, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ prompt, image_size: o.imageSize, num_images: 1, output_format: 'jpeg', enable_safety_checker: true }),
+    signal: o.signal,
+  });
+  const text = await res.text();
+  let json: Record<string, unknown> | undefined;
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    json = undefined;
+  }
+  if (!res.ok) throw new Error(`fal image ${res.status}: ${JSON.stringify(json?.detail ?? json?.error ?? text.slice(0, 120)).slice(0, 200)}`);
+  const url = (json?.images as { url?: string }[] | undefined)?.[0]?.url;
+  if (!url || !(url.startsWith('https://') || url.startsWith('data:'))) throw new Error('fal image: response had no image');
+  let bytes: Uint8Array;
+  if (url.startsWith('data:')) bytes = new Uint8Array(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+  else {
+    const img = await f(url, { signal: o.signal });
+    if (!img.ok) throw new Error(`fal image download ${img.status}`);
+    bytes = new Uint8Array(await img.arrayBuffer());
+  }
+  return { bytes, mime: imageMimeOf(bytes) ?? 'image/jpeg', model: o.model, costUsd: FAL_PRICE_BY_MODEL[o.model] ?? 0.03 };
+}
+
 export interface ConceptRequest {
   env: ForgeEnv;
   mock: boolean;
@@ -161,6 +207,28 @@ export async function generateConcept(prompt: string, req: ConceptRequest): Prom
   }
   const env = req.env;
   const mode = envStr(env, 'FORGE_CONCEPT_MODE', 'hero');
+  if (st.provider === 'fal') {
+    const falModel = envStr(env, 'FORGE_CONCEPT_FAL_MODEL', DEFAULT_FAL_IMAGE_MODEL);
+    const signalFal = AbortSignal.any([req.signal, AbortSignal.timeout(envInt(env, 'FORGE_CONCEPT_TIMEOUT_MS', 60000, 1000, 600000))]);
+    try {
+      req.log(`concept: ${falModel} (${mode})`);
+      const r = await falImage(mode === 'single' ? buildSheetPrompt(prompt) : buildHeroPrompt(prompt), {
+        key: env.keys.fal!,
+        runUrl: envStr(env, 'FORGE_FAL_RUN_URL', DEFAULT_FAL_RUN_URL),
+        model: falModel,
+        imageSize: envStr(env, 'FORGE_CONCEPT_FAL_SIZE', mode === 'single' ? 'landscape_16_9' : 'square_hd'),
+        signal: signalFal,
+        ...(req.fetch ? { fetch: req.fetch } : {}),
+      });
+      req.costs.record({ generator: 'concept', model: r.model, mode: 'live', usd: r.costUsd, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: false, ok: true });
+      return { mime: r.mime, data: r.bytes, provider: 'fal', model: r.model, costUsd: r.costUsd };
+    } catch (e) {
+      const msg = scrubSecrets((e as Error).message ?? String(e), env).slice(0, 200);
+      req.costs.record({ generator: 'concept', model: falModel, mode: 'live', usd: 0, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: false, ok: false, note: msg });
+      req.log(`concept: skipped (${msg})`);
+      return null;
+    }
+  }
   const model = envStr(env, 'FORGE_CONCEPT_MODEL', DEFAULT_OPENAI_IMAGE_MODEL);
   const fmt = envStr(env, 'FORGE_CONCEPT_FORMAT', 'jpeg');
   const format: 'png' | 'jpeg' | 'webp' = fmt === 'png' || fmt === 'webp' ? fmt : 'jpeg';
