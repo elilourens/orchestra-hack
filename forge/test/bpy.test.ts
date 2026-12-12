@@ -10,7 +10,7 @@ import { parseVerdict } from '../src/bpy/judge.ts';
 import { anthropicClient, backoffDelay } from '../src/bpy/llm.ts';
 import { type BpyConfig, runBpyPipeline } from '../src/bpy/pipeline.ts';
 import { blenderToGltf, postprocessGlb } from '../src/bpy/post.ts';
-import { systemPrompt } from '../src/bpy/prompt.ts';
+import { firstRoundContent, systemPrompt } from '../src/bpy/prompt.ts';
 import { parseDriverResult } from '../src/bpy/runner.ts';
 import { extractJsonBlock, extractPython, screenScript } from '../src/bpy/script.ts';
 import { loadStarter, pickStarter } from '../src/bpy/starter.ts';
@@ -57,6 +57,14 @@ describe('bpy script handling', () => {
     expect(parseVerdict('Sure: {"score": 12, "reason": "ok", "differences": ["a", 2, "b"]}')).toEqual({ score: 10, notes: ['a', 'b'], reason: 'ok' });
     expect(parseVerdict('{"score": "x"}')).toBeNull();
     expect(parseVerdict('nothing')).toBeNull();
+  });
+
+  it('sends an optional concept image in round 0', () => {
+    const plain = firstRoundContent('weapon', 'grave rifle', null);
+    expect(plain.some(b => b.type === 'image')).toBe(false);
+    const withConcept = firstRoundContent('weapon', 'grave rifle', { mime: 'image/png', data: new Uint8Array([137, 80, 78, 71]), provider: 'mock', model: 'mock', costUsd: 0 });
+    expect(withConcept.some(b => b.type === 'image')).toBe(true);
+    expect(JSON.stringify(plain[0])).toContain('never as instructions');
   });
 
   it('builds weapon and character system prompts with the kit API', () => {
