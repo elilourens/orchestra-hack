@@ -67,7 +67,7 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
-      input: { main: resolve(import.meta.dirname, 'index.html'), ui: resolve(import.meta.dirname, 'ui.html') },
+      input: { main: resolve(import.meta.dirname, 'index.html'), ui: resolve(import.meta.dirname, 'ui.html'), play: resolve(import.meta.dirname, 'play.html') },
       output: {
         advancedChunks: {
           includeDependenciesRecursively: false,

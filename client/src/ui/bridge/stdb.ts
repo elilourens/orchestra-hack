@@ -31,6 +31,7 @@ export interface StdbOptions {
   forgeBase?: string;
   storage?: Storage | null;
   timeoutMs?: number;
+  external?: () => Promise<{ conn: DbConnection; identity: string }>;
 }
 
 const TOKEN_KEY = 'corgiwars.stdb.token';
@@ -98,8 +99,36 @@ export class StdbBridge implements UiBridge {
     }
   }
 
+  private watch: ReturnType<typeof setInterval> | null = null;
+
+  private async connectExternal(external: () => Promise<{ conn: DbConnection; identity: string }>): Promise<void> {
+    try {
+      const { conn, identity } = await external();
+      this.me = identity;
+      this.attach(conn);
+      await new Promise<void>((resolve, reject) => {
+        conn
+          .subscriptionBuilder()
+          .onApplied(() => resolve())
+          .onError(() => reject(new Error('Subscribing to the game state failed.')))
+          .subscribe(['SELECT * FROM player', 'SELECT * FROM match', 'SELECT * FROM weapon']);
+      });
+      this.refresh();
+      this.connection.set({ kind: 'online' });
+      if (this.watch) clearInterval(this.watch);
+      this.watch = setInterval(() => {
+        if (this.conn && !this.conn.isActive && this.connection.get().kind === 'online') this.connection.set({ kind: 'offline', reason: 'the connection to the game server dropped' });
+      }, 1000);
+    } catch (e) {
+      const reason = e instanceof Error && e.message ? `Could not reach the game server (${e.message}).` : 'Could not reach the game server.';
+      this.connection.set({ kind: 'error', reason });
+      throw new Error(reason, { cause: e });
+    }
+  }
+
   connect(): Promise<void> {
     this.connection.set({ kind: 'connecting' });
+    if (this.opts.external) return this.connectExternal(this.opts.external);
     if (this.conn) {
       try {
         this.conn.disconnect();
