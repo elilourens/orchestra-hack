@@ -127,7 +127,7 @@ export function hitPlayer(o: V3, d: V3, maxT: number, px: number, py: number, pz
   const tb = rayCapsule(o, d, px, py + BODY_RADIUS, pz, px, bodyTop, pz, BODY_RADIUS);
   let best: PlayerHit | null = null;
   if (th >= 0 && th <= maxT) best = { t: th, zone: HIT_ZONE_HEAD };
-  if (tb >= 0 && tb <= maxT && (!best || tb < best.t - 1e-6)) best = { t: tb, zone: HIT_ZONE_BODY };
+  if (tb >= 0 && tb <= maxT && (!best || tb < best.t - HEAD_RADIUS)) best = { t: tb, zone: HIT_ZONE_BODY };
   return best;
 }
 

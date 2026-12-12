@@ -4,6 +4,7 @@ import { Signal } from '../core/signal.ts';
 import { forgeHealth, forgeStream } from './forgeHttp.ts';
 import { MockBridge } from './mock.ts';
 import { matchSummaries, ownedWeapons, parseWeaponKey, type MatchLike, type PlayerLike, promptHit, roomMembers, type WeaponLike, weaponKey } from './stdbMap.ts';
+import { rememberForgedWeapon } from '../../range/owned.ts';
 import type {
   Capabilities,
   CharacterEvent,
@@ -377,6 +378,7 @@ export class StdbBridge implements UiBridge {
     const conn = this.live();
     const before = new Set(this.weaponRows().map(w => w.id));
     await conn.reducers.registerWeapon({ name: result.stats.name, statsJson: JSON.stringify(result.stats), glbUrl: result.glbUrl, generator: result.generator, prompt: result.prompt });
+    rememberForgedWeapon(result.stats, result.glbUrl, result.attach ? result.attach.muzzle : null);
     const fresh = (): WeaponLike | undefined => this.weaponRows().find(w => !before.has(w.id) && w.ownerId === this.me && !w.isPreset);
     await this.until(() => !!fresh());
     this.refresh();

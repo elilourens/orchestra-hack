@@ -46,6 +46,7 @@ import { newMoveState, stepMove, type InputFrame } from './controller.ts';
 import { Avatar } from '../players/remote.ts';
 import { Fx } from '../weapons/fx.ts';
 import { Viewmodel } from '../weapons/viewmodel.ts';
+import { RecoilDriver } from '../weapons/recoil.ts';
 import { Hud, type ScoreRow } from '../ui/hud.ts';
 
 export interface MapEntry {
@@ -106,6 +107,7 @@ export class Game {
   private readonly snap: Snapshot = { t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
   private readonly fx: Fx;
   readonly viewmodel: Viewmodel;
+  readonly recoil = new RecoilDriver();
   private equippedId = -1n;
   stats: WeaponStats = presetWeapon('pistol');
   ammo = 0;
@@ -486,6 +488,8 @@ export class Game {
       }
     }
     this.viewmodel.fired();
+    const kick = this.recoil.kick(w, seq, this.move.crouch);
+    this.look(this.move.yaw + kick.yaw, this.move.pitch + kick.pitch);
     this.ammo--;
     if (this.ammo <= 0) this.reloadUntil = now + w.reloadMs;
     const res = await this.net.fire({
@@ -582,6 +586,7 @@ export class Game {
     const dx = r.pos.x - ex;
     const dy = ty - ey;
     const dz = r.pos.z - ez;
+    this.recoil.reset();
     this.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
     return true;
   }
@@ -694,6 +699,8 @@ export class Game {
         this.reloadUntil = 0;
         this.ammo = this.stats.magSize;
       }
+      const back = this.recoil.recover(this.stats, dt);
+      if (back.pitch !== 0 || back.yaw !== 0) this.look(this.move.yaw + back.yaw, this.move.pitch + back.pitch);
       if (this.triggerPulled || (this.triggerHeld && this.stats.auto)) {
         this.triggerPulled = false;
         void this.fireOnce();

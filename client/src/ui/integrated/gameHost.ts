@@ -43,9 +43,12 @@ export class IntegratedGame implements GameHost {
     this.events.emit('pointerLock', { locked: document.pointerLockElement === this.game.canvas });
   };
 
-  constructor(game: Game, net: Net) {
+  private readonly openRange: (() => void) | null;
+
+  constructor(game: Game, net: Net, openRange: (() => void) | null = null) {
     this.game = game;
     this.net = net;
+    this.openRange = openRange;
     net.onHit(h => this.onHit(h));
     document.addEventListener('pointerlockchange', this.onLock);
   }
@@ -134,6 +137,10 @@ export class IntegratedGame implements GameHost {
   };
 
   async start(opts: StartOptions): Promise<void> {
+    if (opts.kind === 'range' && this.openRange) {
+      this.openRange();
+      return new Promise<never>(() => undefined);
+    }
     await this.game.enter(opts.mapId, -1, opts.onProgress);
     if (this.settings) this.applySettings(this.settings);
     this.running = true;

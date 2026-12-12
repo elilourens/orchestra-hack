@@ -4,6 +4,10 @@ import { Net } from '../../net/net.ts';
 import { mountUi } from '../app.ts';
 import { StdbBridge } from '../bridge/stdb.ts';
 import { IntegratedGame } from './gameHost.ts';
+import { installRangeLink, openRange, redirectIfRangeQuery } from '../../range/link.ts';
+
+installRangeLink();
+if (redirectIfRangeQuery()) await new Promise<never>(() => undefined);
 
 const cfg = readConfig(location.search);
 const app = document.getElementById('app') ?? document.body;
@@ -43,7 +47,7 @@ const bridge = new StdbBridge({
   },
 });
 
-const host = new IntegratedGame(game, net);
+const host = new IntegratedGame(game, net, openRange);
 const ui = mountUi(app, { bridge, game: host });
 window.__pw = window.__pw ?? {};
 window.__pw.integrated = { game, net, bridge, host, ui };
