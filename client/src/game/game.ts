@@ -315,7 +315,9 @@ export class Game {
     }
     if (usePost) {
       const { PostChain } = await import('../render/post.ts');
-      this.post = new PostChain(this.renderer, this.scene, this.camera, manifest.post, L, window.innerWidth, window.innerHeight);
+      const q = new URLSearchParams(location.search);
+      const postSpec = { ...manifest.post, bloom: manifest.post.bloom && q.get('bloom') !== '0', grade: q.get('grade') === '0' ? ('none' as const) : manifest.post.grade };
+      this.post = new PostChain(this.renderer, this.scene, this.camera, postSpec, L, window.innerWidth, window.innerHeight);
       this.post.setPixelRatio(this.basePixelRatio * this.renderScale);
     }
     this.spawned = false;
