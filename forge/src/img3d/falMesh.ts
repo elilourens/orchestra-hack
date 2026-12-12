@@ -94,7 +94,7 @@ export interface FalMeshPreset {
 
 export const FAL_MESH_DEFAULTS: Record<FalMeshKind, FalMeshPreset> = {
   weapon: { primary: 'rodinFast', fallback: 'hunyuanPro', quality: 'rodinFast' },
-  character: { primary: 'rodinFast', fallback: 'hunyuanPro', quality: 'hunyuanPro' },
+  character: { primary: 'hunyuanPro', fallback: 'rodinFast', quality: 'hunyuanPro' },
 };
 
 export type FalMeshImage = string | Uint8Array | { data: Uint8Array; mime: string };

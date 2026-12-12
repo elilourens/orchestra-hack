@@ -1,10 +1,10 @@
-# Corgi Arena (orchestra-hack)
+# Corgi Wars
 
-A fast browser PvP FPS on two Corgi Cafe maps, rewritten from the Prompt Wars engine. Three.js and three-mesh-bvh on the client, an authoritative SpacetimeDB 2.10.2 module on the server, and a Node forge service that generates weapons from prompts through pluggable generators.
+A horror browser FPS: PvP plus waves of zombies on the Night Shift horror Corgi Cafe (default map) and the glossy London Corgi Cafe. Three.js and three-mesh-bvh on the client, an authoritative SpacetimeDB 2.10.2 module on the server, and a Node forge service that turns prompts into weapons and characters that every connected player sees.
 
 ## Setup
 
-Needs Node 22.12 or newer (tested on 22 and 24), pnpm 11, and the SpacetimeDB CLI 2.10.2 on `PATH` or at `~/.local/bin/spacetime`.
+Needs Node 22.12 or newer (tested on 22 and 24), pnpm 11, and the SpacetimeDB CLI 2.10.2 on `PATH` or at `~/.local/bin/spacetime`. Keys are optional and live outside the repo in `${PW_ENV_DIR:-~/.config/prompt-wars}/forge.env` (`ANTHROPIC_API_KEY`, `FAL_KEY`).
 
 ```bash
 pnpm install
@@ -17,77 +17,60 @@ pnpm exec playwright install chromium
 
 | Command | What it does |
 | --- | --- |
-| `pnpm dev` | Starts a local SpacetimeDB (port 3000 or a free one, data in `.cache/spacetime`), publishes the module, starts the forge and the Vite client. Ctrl+C stops all of it. `pnpm dev --mock` runs the forge in mock mode, `pnpm dev --clear` wipes the local database, `pnpm dev --host 0.0.0.0` listens on all interfaces |
-| `pnpm check` | Guard, map sync, typecheck, lint and unit tests |
-| `pnpm e2e` | Full end-to-end run with two headless Chromium players on both maps plus a forged weapon. Output goes to `E2E_OUT` (default `~/orchestra-hack-e2e`) |
-| `pnpm guard` | Fails on any code comment, date, date-like file name, or secret in tracked files, including the JSON chunk of every GLB |
-| `pnpm maps:import <dir> <id>` | Imports a published map folder (one GLB plus CREDITS) into `maps/<id>/` |
-| `pnpm maps:build [id...]` | Re-optimises map GLBs and regenerates occluders |
-| `pnpm bindings` | Regenerates the SpacetimeDB client bindings into `client/src/bindings/` with comments stripped |
+| `pnpm dev` | Starts a local SpacetimeDB, publishes the module, configures a fresh forge receipt key, starts the forge and the Vite client. `--mock` runs the forge mocked, `--clear` wipes the local database (needed after schema changes), `--host 0.0.0.0` listens on all interfaces |
+| `pnpm check` | Guard, map and starter sync, typecheck, lint and unit tests |
+| `pnpm e2e` | Phase 1 smoke: two headless players in PvP on both maps, hits, kills, respawn, scoreboard, a forged weapon |
+| `pnpm e2e:phase2` | Three players plus a late joiner in one mixed match on the horror map, then a two-player glossy map smoke (details below) |
+| `pnpm e2e:range` | Weapon test range: every starter weapon against the shared damage formula, moving target, dummy zombie |
+| `pnpm e2e:ui` | Every UI screen at four widths with overlap audits, plus live checks through the real game |
+| `pnpm balance:sim` | TTK simulation over all starter weapons and 3000 randomized forged weapons; fails on outliers |
+| `pnpm guard` | Fails on code comments, dates, date-like file names and secrets in tracked files, GLB JSON, binaries and image metadata |
+| `pnpm maps:import <dir> <id>` | Imports a published map folder into `maps/<id>/` (optimise, occluders, nav grid, zombie spawns, checks) |
+| `pnpm maps:build [id...]` | Re-optimises map GLBs, regenerates occluders and nav grids |
+| `pnpm maps:nav [id...]` | Rebuilds only the zombie nav grid (`maps/<id>/nav.json`) and fills missing zombie spawns |
+| `pnpm bindings` | Regenerates the SpacetimeDB client bindings |
 
-The game opens at the URL `pnpm dev` prints. Query parameters: `?map=<id>` joins a map directly, `?name=`, `?spawn=<index>`, `?quality=low` (no post effects), `?scale=0.5` (fixed render scale), `?stdb=ws://host:port&db=name`, `?e2e=1` (test hook).
+Every e2e runs the forge fully mocked (no paid calls) unless `E2E_LIVE_FORGE=1`. `E2E_GL=gpu` launches Chromium with hardware GL (ANGLE Metal on macOS) instead of SwiftShader; reported fps are labelled with the GL mode. Output goes to `E2E_OUT` (defaults under `~/orchestra-hack-e2e/`).
 
-Controls: click to lock the mouse, WASD, Shift sprint, C or Ctrl crouch, Space jump, LMB fire, R reload, Tab scoreboard, B back to the menu.
+## Playing
+
+`pnpm dev` prints the URL. `/` is the Corgi Wars UI: landing with map and mode pickers, lobby, loadout, weapon forge, character forge, settings and the weapon test range (also at `/range.html`). `/harness.html` is the bare test harness used by the e2e suites (`?map=`, `?mode=pvp|zombies|mixed`, `?name=`, `?spawn=`, `?quality=low`, `?e2e=1`).
+
+Modes: `mixed` (default, PvP plus zombie waves), `pvp`, `zombies` (co-op waves, no friendly fire). Each map and mode pair is one match.
+
+Controls (rebindable in settings): click to capture the mouse, WASD move, Shift sprint (drains stamina, regenerates after a short delay), Space jump, Ctrl or C crouch, LMB fire, R reload, 1 and 2 switch primary and secondary weapon, Tab scoreboard, Esc pause.
+
+Score: 100 per PvP kill, 25 per zombie (plus 10 for a headshot kill), 50 per cleared wave.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `shared/` | Constants, weapon schema and `clampWeapon` balance, hit math (ray vs sphere, capsule and box, falloff, headshots, spread, pose rewind), map manifest schema and validator, forge protocol, starter weapons |
-| `server/` | SpacetimeDB module: matches per map, players, poses with history for lag compensation, server-side hitscan and projectiles, LOS against map occluders, health, kills, respawn timers, weapon registry |
-| `forge/` | Weapon forge service with the `kit`, `bpy`, `img3d-fal` and `primitives` generators, disk prompt cache and JSONL cost log. See `forge/README.md` |
-| `client/` | Vite client: map loader, BVH capsule controller, prediction and reconciliation, remote interpolation, weapons, HUD, map picker, forge panel, test hook |
-| `maps/<id>/` | Drop-in map folders: `map.glb`, `map.json`, `CREDITS.md`. `maps/index.json` sets the default map and order |
-| `scripts/` | `dev.mjs`, `e2e.mjs`, `guard.mjs`, map import and build, map sync, bindings |
+| `shared/` | Constants, weapon schema, balance table and envelope clamp, hit math, map manifest, nav grid and A*, zombie wave rules, stamina, forge protocol and receipts, starter weapons |
+| `server/` | SpacetimeDB module: matches per map and mode, players, poses with history, server-side hitscan and projectiles, zombies (scheduled tick, A* on the nav grid, steering, waves), movement checks, weapon and character registries |
+| `forge/` | Forge service: `bpy`, `kit`, `img3d-fal` and `primitives` generators, starter library, cache, cost log, signed receipts. See `forge/README.md` |
+| `client/` | Vite client: UI (`src/ui`, see `client/UI.md`), game, map loader, prediction, remote players with forged weapons and characters, instanced zombie horde, weapon range |
+| `maps/<id>/` | `map.glb`, `map.json` (spawns, zombie spawns, lighting, occluders), `nav.json`, `CREDITS.md` |
+| `scripts/` | dev, e2e suites, guard, map import/build/nav, sync, balance sim, bindings |
 
-## Maps
+## Zombies and movement
 
-`corgi-horror` is the default map, `corgi-cafe` the second. A map is a folder with one GLB and a manifest (`map.json`): spawns, collision rules, teleports, lighting and lightmap decoding, fog, post effects, bounds, kill-Z, server occluders and optional BlendKit dressing references. Swapping in an upgraded map is a file copy plus a manifest edit; `pnpm maps:import` does both from a published folder, keeps the manifest, regenerates occluders and re-checks spawns:
+Each map carries a nav grid built offline from its collision mesh (0.5 m cells, multi-level, mutual edges only) and zombie spawn points in `map.json`. The server ticks zombies at 10 Hz: nearest-player targeting, A* with path smoothing, separation, melee with a cooldown, death and corpse cleanup. Waves scale count, health, speed and damage with the wave number and player count. Clients interpolate zombie snapshots and draw them as one instanced procedural horde.
 
-```bash
-pnpm maps:import ~/inbox/maps/corgi-horror corgi-horror
-pnpm maps:import ~/inbox/maps/corgi-fmv corgi-cafe
-```
+Movement is predicted on the client and validated on the server: per-update speed and teleport checks, a wall sweep against the map occluders, a nav-floor flight limit, and a windowed speed check that tracks stamina (sprint) and crouch. Shots start at the server's eye position; hitscan rewinds players and zombies through their pose history.
 
-The server reads map data from a generated, gitignored `server/src/maps.gen.ts` that `pnpm dev`, `pnpm check` and `pnpm e2e` refresh from the manifests. GLBs are meshopt-compressed (decoded with `MeshoptDecoder` in the client). KTX2 is skipped because it needs the `toktx` tool.
+## Forge and multiplayer sync
 
-## Networking
+`bpy` is the default generator when Blender 4.2 is installed (`BLENDER_BIN`) and the `unshare` sandbox works: Claude writes a Blender script, Blender runs it headless with resource limits, and checks, renders and a judge drive revisions. It also makes characters. Without Blender, `kit` (Claude assembles CC0 kit parts) is the weapon default and `primitives` the fallback. `img3d-fal` (off unless `FORGE_IMG3D=fal`, needs `FAL_KEY`) uses fal Rodin Gen-2.5 fast for weapons and Hunyuan3D 3.1 Pro for characters, each with the other as fallback.
 
-Movement is predicted on the client and validated on the server (speed, bounds, kill-Z, teleport volumes). A rejected move bumps a correction counter; the client snaps to the server pose and replays its unacknowledged inputs. Remote players render about 100 ms behind with interpolation. Shots send only origin, direction and view delay: the server recomputes hitscan against pose history rewound by up to 300 ms, checks line of sight against the map occluders, applies falloff and headshot damage with stats re-clamped from its own weapon table, and runs projectiles in a scheduled reducer. Generated weapon stats are always clamped server-side.
+Forged assets are content-addressed (`/api/forge/assets/<id>.glb`). The forge signs each result with a per-run HMAC receipt bound to the player identity, asset, generator, stats and an expiry; the server verifies it before storing the weapon or character row. Every client renders other players' equipped weapons in hand and their worn characters, and late joiners load everything already forged. The starter set is the five Blender bake-off weapons plus the forge starter library (18 weapons, 5 characters), all seeded server-side with clamped stats.
 
-## Forge and weapons
+What is mocked or off: `FORGE_MOCK=1` mocks every external call (starter GLBs for bpy and img3d, templates for kit when `FORGE_KIT_LIVE=0`); concept images need an OpenAI key (mock image otherwise); `img3d-fal` is off by default.
 
-`bpy` is the default generator when Blender 4.2 is installed (`BLENDER_BIN`): Claude (`claude-opus-5-5`) writes a Blender script against the forge kit, Blender runs it headless in a sandbox, bakes one atlas and exports a GLB, and automatic checks, renders and a cheap judge drive up to two revision rounds. It also makes cosmetic player characters (`POST /api/forge/character`). Without Blender, `kit` is the default: Claude assembles weapons from a CC0 part kit, then an automatic fit check verifies attachment, grip and muzzle placement, bounds, scale and triangle budget, and floating parts are snapped to their nearest parent. It runs live when `ANTHROPIC_API_KEY` is in `${PW_ENV_DIR:-~/.config/prompt-wars}/forge.env`, otherwise from templates. Kit part meshes come from `KIT_DIR` when set, otherwise proxy geometry is built from each part's manifest bounds. `primitives` is the always-available fallback.
+## Phase 2 end-to-end test
 
-Generator interface (`forge/src/types.ts`):
+`pnpm e2e:phase2` builds and serves the client, publishes the module to a local SpacetimeDB, starts a mocked forge, then opens three browser contexts in one mixed match on the horror map and checks: every client sees the others move; sprint exceeds walk speed while stamina drains and then regenerates; jump rises; zombies spawn, render on every client and damage players (server rows and client HP); a zombie kill and a PvP kill register and show on every scoreboard; a weapon forged by player A renders in A's hand for B and C; tampered, missing and stolen receipts are rejected; a character forged by C renders for A and B; a late joiner sees all of it while its context records a 32 s webm; fps (avg and p5) per client stays above a floor; then a two-player smoke on the glossy map; no console errors anywhere. Screenshots, `phase2-video.webm`, `e2e.log` and `e2e.json` land in `~/orchestra-hack-e2e/phase2/`.
 
-```ts
-export interface WeaponGenerator {
-  id: GeneratorId;
-  concept: 'required' | 'optional' | 'none';
-  kinds?: readonly ('weapon' | 'character')[];
-  status(env: ForgeEnv, mock: boolean, kind?: 'weapon' | 'character'): GeneratorStatus;
-  generate(prompt: string, ctx: GeneratorContext): Promise<GeneratedWeapon>;
-}
-```
+## Credits
 
-A generator returns a GLB (origin at the grip, muzzle toward -Z, under 10k triangles, flat materials or one baked atlas, possibly meshopt-compressed), raw stats that the shared balance code clamps, attach points and an optional fit report.
-
-What is mocked or off:
-
-- `img3d-fal` is off unless `FORGE_IMG3D=fal`. Its default model is fal Hyper3D Rodin Gen-2.5 fast through the bake-off's `falMesh` module; it needs `FAL_KEY` in forge.env and a concept image; tests use a mock transport.
-- Concept images need an OpenAI key in forge.env. Without one the concept step is skipped (mock image in mock mode).
-- `bpy` is live with `BLENDER_BIN` and `ANTHROPIC_API_KEY`; under `FORGE_MOCK=1` it returns starter-library GLBs instantly. Details in `forge/README.md`.
-- `FORGE_MOCK=1` mocks every external call (the kit generator still goes live when a key exists unless `FORGE_KIT_LIVE=0`).
-
-Starter weapons: three presets plus the five Blender weapons (`client/public/weapons/`), seeded by the server with clamped stats. The forge also serves a larger starter library (18 weapons, 5 characters) at `GET /api/forge/starter`.
-
-## End-to-end test
-
-`pnpm e2e` starts a local SpacetimeDB on a free port, publishes the module, starts the forge in mock mode, builds and serves the production client, then drives two headless Chromium players through each map: join, move (checked on both clients and the server), shoot until a server-registered hit and kill, respawn, scoreboard on both clients. It then forges a weapon with the kit generator, equips it (GLB loaded, server-clamped stats applied) and checks the server registered its damage. It fails on any console error, records fps and frame times per map and player, and writes screenshots, `e2e.log` and `e2e.json` to `E2E_OUT`.
-
-## What changed from Prompt Wars
-
-Dropped: Closet and outfits, the TAURON arena map, melee, elements and damage over time, health packs, the video pipeline, deploy scripts and Maincloud publishing, telemetry and crash logs, touch and gamepad input, the profanity filter, load tests, procedural music, the Rapier physics dependency.
-
-Rewritten: the shared balance (one `clampWeapon` with class bounds and a DPS budget), hit validation (server-side hitscan with rewind and occluder LOS instead of client-reported hits), the SpacetimeDB module (matches per map, projectiles, scheduled respawns), the client (manifest-driven map loader with baked lightmaps, BVH capsule collision ported from the corgi pages, fixed-step prediction with reconciliation), the forge (generator interface with kit as default, fit check and snap, disk cache, cost log) and the map pipeline (drop-in folders, import script, occluder generation).
+See `CREDITS.md` (index) and the `CREDITS.md` in each map and asset folder: Poly Haven CC0 models, BlendKit CC0 and BlenderKit Royalty Free models, forge-generated weapons and characters.

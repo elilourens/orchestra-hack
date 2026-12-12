@@ -8,11 +8,11 @@ import { type Piece, mergeByMaterial, transformGeom } from '../geometry/mesh.ts'
 import { sphere } from '../geometry/prims.ts';
 import { DEFAULT_FAL_QUEUE_URL, DEFAULT_FAL_REST_URL, falImageTo3D, resolveFalEndpoint } from '../img3d/fal.ts';
 import { IMG3D_LENGTHS, normalizeGlb } from '../img3d/normalize.ts';
-import { FAL_MESH_ENDPOINTS, type FalMeshClient, type FalMeshEndpointKey, FalMeshError, type FalMeshResult, falMeshClient, generateFalMesh } from '../img3d/falMesh.ts';
+import { FAL_MESH_DEFAULTS, FAL_MESH_ENDPOINTS, type FalMeshClient, type FalMeshEndpointKey, FalMeshError, type FalMeshResult, falMeshClient, generateFalMesh, generateFalMeshWithFallback } from '../img3d/falMesh.ts';
 import { checkAsset, inspectGlb } from '../bpy/checks.ts';
 import { postprocessGlb } from '../bpy/post.ts';
 import { loggedSpend } from '../costlog.ts';
-import { spendCap } from './bpy.ts';
+import { bpyMockOutput, spendCap } from './bpy.ts';
 import { runFit } from '../kit/fit.ts';
 import type { GeneratedWeapon, GeneratorContext, WeaponGenerator } from '../types.ts';
 import { primitiveParts } from './primitives.ts';
@@ -76,6 +76,7 @@ export function createImg3dGenerator(o: Img3dGeneratorOptions = {}): WeaponGener
   return {
   id: 'img3d-fal',
   concept: 'required',
+  kinds: ['weapon', 'character'],
   status(env: ForgeEnv, mock: boolean): GeneratorStatus {
     if (img3dSetting(env) === 'off') return { id: 'img3d-fal', available: false, mode: 'off', reason: mock || env.keys.fal ? IMG3D_ENABLE_HINT : `${IMG3D_ENABLE_HINT} (also needs FAL_KEY in forge.env)` };
     const concept = conceptStatus(env, mock);
@@ -97,6 +98,16 @@ export function createImg3dGenerator(o: Img3dGeneratorOptions = {}): WeaponGener
     const env = ctx.env;
     if (img3dSetting(env) === 'off') throw new Error(`img3d is off (${IMG3D_ENABLE_HINT})`);
     if (!ctx.concept) throw new Error('img3d needs a concept image and none is available');
+    if (ctx.kind === 'character') {
+      if (ctx.mock) {
+        ctx.costs.record({ generator: 'img3d-fal', model: 'mock-img3d', mode: 'mock', usd: 0, ms: 0, tokensIn: 0, tokensOut: 0, cached: false, ok: true });
+        return bpyMockOutput(prompt, 'character');
+      }
+      if (!env.keys.fal) throw new Error('no FAL_KEY in forge.env');
+      const cap = spendCap(env);
+      if (cap !== null && 'path' in ctx.costs && typeof ctx.costs.path === 'string' && loggedSpend(ctx.costs.path, r => r.generator === 'img3d-fal') >= cap) throw new Error('img3d: spend cap reached');
+      return falMeshCharacter(prompt, ctx, env.keys.fal, o);
+    }
     const traits = classifyPrompt(prompt);
     const stats = deriveStats(prompt, traits);
     const targetTris = img3dTargetTris(env);
@@ -148,6 +159,40 @@ export function createImg3dGenerator(o: Img3dGeneratorOptions = {}): WeaponGener
     return { glb, rawStats: stats, tris: fit.report.tris, attach: fit.attach, fit: fit.report, mode, costUsd, conceptUsed: true };
   },
   };
+}
+
+export async function falMeshCharacter(prompt: string, ctx: GeneratorContext, falKey: string, o: Img3dGeneratorOptions): Promise<GeneratedWeapon> {
+  const env = ctx.env;
+  if (!ctx.concept) throw new Error('img3d needs a concept image and none is available');
+  const ep = FAL_MESH_ENDPOINTS[FAL_MESH_DEFAULTS.character.primary];
+  const t0 = Date.now();
+  let res: FalMeshResult;
+  try {
+    const client = (o.falClient ?? falMeshClient)(falKey);
+    res = await generateFalMeshWithFallback(
+      {
+        image: { data: ctx.concept.data, mime: ctx.concept.mime },
+        kind: 'character',
+        targetTris: Math.min(img3dTargetTris(env), 9000),
+        timeoutMs: envInt(env, 'FORGE_IMG3D_TIMEOUT_MS', 300000, 10000, 900000),
+        signal: ctx.signal,
+        secret: falKey,
+        onSubmit: i => ctx.log(`img3d: character submitted to ${i.endpointId} (about $${i.priceUsd.toFixed(2)})`),
+        onProgress: p => ctx.stage?.('script', `fal ${p.stage}${p.queuePosition !== undefined ? ` (queue ${p.queuePosition})` : ''}`),
+        ...(o.fetch ? { fetch: o.fetch } : {}),
+      },
+      client,
+    );
+  } catch (e) {
+    const msg = scrubSecrets((e as Error).message ?? String(e), env).slice(0, 300);
+    const submitted = e instanceof FalMeshError && e.kind !== 'config' && e.kind !== 'upload' && !!e.requestId;
+    ctx.costs.record({ generator: 'img3d-fal', model: ep.id, mode: 'live', usd: submitted ? ep.price(1) : 0, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: false, ok: false, note: msg });
+    throw new Error(msg, { cause: e });
+  }
+  ctx.costs.record({ generator: 'img3d-fal', model: res.endpointId, mode: 'live', usd: res.costUsd, ms: res.latencyMs, tokensIn: 0, tokensOut: 0, cached: false, ok: true });
+  const name = prompt.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' ') || 'Survivor';
+  const post = await postprocessGlb(res.glb, { kind: 'character', name, heightTarget: 1.77 });
+  return { glb: post.glb, rawStats: null, tris: post.tris, attach: post.attach, fit: null, mode: 'live', costUsd: res.costUsd, conceptUsed: true, name, height: post.height, sockets: post.sockets };
 }
 
 export async function falMeshWeapon(prompt: string, ctx: GeneratorContext, key: FalMeshEndpointKey, falKey: string, o: Img3dGeneratorOptions): Promise<GeneratedWeapon> {

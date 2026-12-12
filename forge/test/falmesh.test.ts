@@ -60,7 +60,7 @@ function concept(): ConceptImage {
 const LIVE = { FORGE_MOCK: '0', FORGE_IMG3D: 'fal', FORGE_CONCEPT_PROVIDER: 'mock' };
 
 describe('falMesh integration (bake-off winner, mocked transport)', () => {
-  it('defaults to Rodin Gen-2.5 fast with Hunyuan 3.1 Pro as the fallback and character quality preset', () => {
+  it('defaults to Rodin Gen-2.5 fast for weapons and Hunyuan 3.1 Pro for characters', () => {
     expect(DEFAULT_IMG3D_MODEL).toBe('rodin-fast');
     expect(falMeshKey('rodin-fast')).toBe('rodinFast');
     expect(falMeshKey('fal-ai/hunyuan-3d/v3.1/pro/image-to-3d')).toBe('hunyuanPro');
@@ -68,7 +68,8 @@ describe('falMesh integration (bake-off winner, mocked transport)', () => {
     expect(img3dModelLabel('rodin-fast')).toBe('fal-ai/hyper3d/rodin/v2.5/fast');
     expect(img3dModelLabel('trellis')).toBe('fal-ai/trellis');
     expect(FAL_MESH_DEFAULTS.weapon).toEqual({ primary: 'rodinFast', fallback: 'hunyuanPro', quality: 'rodinFast' });
-    expect(FAL_MESH_DEFAULTS.character.quality).toBe('hunyuanPro');
+    expect(FAL_MESH_DEFAULTS.character).toEqual({ primary: 'hunyuanPro', fallback: 'rodinFast', quality: 'hunyuanPro' });
+    expect(createImg3dGenerator().kinds).toContain('character');
     expect(falMeshPrice('rodinFast')).toBe(0.1);
     expect(falMeshPrice('hunyuanPro')).toBe(0.5);
     const gen = createImg3dGenerator();

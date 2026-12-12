@@ -86,7 +86,7 @@ export type CharacterEvent = ForgeEventOf<CharacterResult>;
 export const ASSET_KINDS = ['weapon', 'character'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
-export const CHARACTER_GENERATOR_IDS = ['bpy', 'primitives'] as const satisfies readonly GeneratorId[];
+export const CHARACTER_GENERATOR_IDS = ['bpy', 'img3d-fal', 'primitives'] as const satisfies readonly GeneratorId[];
 export const CHARACTER_TRI_MAX = 10000;
 
 export interface CharacterHitbox {
