@@ -1,0 +1,241 @@
+{
+  "source": {
+    "glb": "corgi_fmv.glb"
+  },
+  "derived": {
+    "name": "Corgi Cafe: glossy FMV walk-through",
+    "look": {
+      "exposure": 0.72,
+      "lmGain": 1,
+      "skyGain": 1,
+      "soft": 0.18,
+      "softR": 0.013,
+      "bloom": 0.36,
+      "bloomR": 0.55,
+      "bloomT": 1.5,
+      "contrast": 1.5,
+      "sat": 1.3,
+      "hue": 0.004,
+      "vig": 0.38,
+      "disp": 0.01,
+      "fog": 0.004,
+      "shafts": 1,
+      "gloss": 1.6,
+      "env": 1,
+      "extGain": 1.8,
+      "cards": 1.6
+    },
+    "rooms": [
+      {
+        "name": "Window Bar",
+        "pos": [
+          -13.6,
+          0,
+          8.6
+        ],
+        "look": [
+          6,
+          1.7,
+          12.4
+        ]
+      },
+      {
+        "name": "Big Archie",
+        "pos": [
+          4.6,
+          0,
+          13.6
+        ],
+        "look": [
+          -0.2,
+          1.7,
+          10.3
+        ]
+      },
+      {
+        "name": "Counter Hall",
+        "pos": [
+          -0.6,
+          0,
+          5.4
+        ],
+        "look": [
+          -0.6,
+          1.5,
+          -2
+        ]
+      },
+      {
+        "name": "Pup Park",
+        "pos": [
+          -8,
+          0,
+          5.2
+        ],
+        "look": [
+          -12.4,
+          1,
+          -2.2
+        ]
+      },
+      {
+        "name": "Plant Room",
+        "pos": [
+          7.2,
+          0,
+          4.7
+        ],
+        "look": [
+          13.5,
+          1.6,
+          -2.5
+        ]
+      },
+      {
+        "name": "The Nave",
+        "pos": [
+          10.2,
+          0,
+          -7.2
+        ],
+        "look": [
+          1,
+          2.4,
+          -13
+        ]
+      },
+      {
+        "name": "The Loft",
+        "pos": [
+          13.6,
+          3.5,
+          -12.6
+        ],
+        "look": [
+          2,
+          3.3,
+          -8
+        ]
+      },
+      {
+        "name": "Roof Terrace",
+        "pos": [
+          -4.8,
+          0,
+          -7
+        ],
+        "look": [
+          -11.5,
+          1.5,
+          -12.5
+        ]
+      },
+      {
+        "name": "Street: Cafe Door",
+        "pos": [
+          -12.4,
+          0,
+          17.4
+        ],
+        "look": [
+          16,
+          4,
+          23
+        ],
+        "key": "9"
+      },
+      {
+        "name": "Street: Bridge",
+        "pos": [
+          29.5,
+          0,
+          22
+        ],
+        "look": [
+          43,
+          4.5,
+          24
+        ],
+        "key": "0"
+      }
+    ],
+    "meta": {
+      "keys": [],
+      "flicker": 0
+    },
+    "collision": {
+      "rooms": [
+        "Ceilings",
+        "Roof_Glass",
+        "Exterior",
+        "SkyDome",
+        "LMHOLD_"
+      ],
+      "mkExact": [
+        "bulb",
+        "shade"
+      ],
+      "mkPrefix": [
+        "decor"
+      ],
+      "nocolFlag": null,
+      "colliderFlag": null
+    },
+    "hidePrefixes": [
+      "Street__"
+    ],
+    "fields": {
+      "lighting": {
+        "exposure": 0.72,
+        "toneMapping": "agx",
+        "envIntensity": 1,
+        "lightmap": {
+          "holderPrefix": "LMHOLD_",
+          "decodeK": 2,
+          "intensity": 1,
+          "keyFrom": "room",
+          "defaultKey": "INT",
+          "roomKeys": {
+            "Exterior": "EXT"
+          }
+        },
+        "background": "#0e0806"
+      },
+      "fog": {
+        "type": "exp2",
+        "density": 0.004,
+        "color": "#f3e4cd",
+        "near": 1,
+        "far": 900
+      },
+      "post": {
+        "bloom": true,
+        "bloomStrength": 0.36,
+        "bloomRadius": 0.55,
+        "bloomThreshold": 1.5,
+        "grade": "warm",
+        "vignette": 0.38,
+        "grain": 0,
+        "saturation": 1.3,
+        "contrast": 1.5
+      },
+      "camera": {
+        "near": 0.05,
+        "far": 900,
+        "fov": 62
+      }
+    },
+    "bounds": {
+      "min": [
+        -33.5,
+        -6,
+        -15.5
+      ],
+      "max": [
+        33.5,
+        13,
+        61.5
+      ]
+    }
+  }
+}

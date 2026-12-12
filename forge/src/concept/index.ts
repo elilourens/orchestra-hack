@@ -155,7 +155,7 @@ export async function generateConcept(prompt: string, req: ConceptRequest): Prom
   if (!st.available) return null;
   const t0 = Date.now();
   if (st.provider === 'mock') {
-    const data = mockConceptPng(prompt);
+    const data = mockConceptPng(prompt, envInt(req.env, 'FORGE_CONCEPT_MOCK_SIZE', 96, 32, 1024));
     req.costs.record({ generator: 'concept', model: 'mock-concept', mode: 'mock', usd: 0, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: false, ok: true });
     return { mime: 'image/png', data, provider: 'mock', model: 'mock-concept', costUsd: 0 };
   }

@@ -5,8 +5,9 @@ import { parseArgs } from 'node:util';
 import { validateMapManifest } from '../shared/src/map.ts';
 import { buildCollisionSoup } from './maps/collision.mjs';
 import { generateOccluders } from './maps/occluders.mjs';
-import { compareFingerprints, createIO, documentStats, GENERATOR, isCompressed, nodeFingerprint, optimizeDocument } from './maps/optimize.mjs';
+import { compareFingerprints, createIO, documentStats, GENERATOR, isCompressed, nodeFingerprint, optimizeDocument, stripEditorExtras } from './maps/optimize.mjs';
 import { buildBVH } from './maps/physics.mjs';
+import { formatManifest, occluderVolume, soupBounds } from './maps/pipeline.mjs';
 import { findDates, glbJsonChunk, stripDocumentDates } from './maps/strip-dates.mjs';
 import { loadWithThree } from './maps/three-load.mjs';
 import { validateLayout, wallSanity } from './maps/validate.mjs';
@@ -47,27 +48,6 @@ function listMapIds() {
     .sort();
 }
 
-function formatManifest(m) {
-  return (
-    JSON.stringify(m, null, 2)
-      .replace(/\[\s+(-?[\d.e+-]+(?:,\s+-?[\d.e+-]+)*)\s+\]/g, (_, inner) => `[${inner.split(/,\s+/).join(', ')}]`)
-      .replace(/\{\s+"min": (\[[^\]]*\]),\s+"max": (\[[^\]]*\])\s+\}/g, '{ "min": $1, "max": $2 }') + '\n'
-  );
-}
-
-function soupBounds(positions) {
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < positions.length; i += 3) {
-    for (let k = 0; k < 3; k++) {
-      const v = positions[i + k];
-      if (v < min[k]) min[k] = v;
-      if (v > max[k]) max[k] = v;
-    }
-  }
-  return { min, max };
-}
-
 async function buildMap(io, id, srcFlag) {
   const dir = join(mapsDir, id);
   const manifestPath = join(dir, 'map.json');
@@ -99,6 +79,7 @@ async function buildMap(io, id, srcFlag) {
     console.log('glb was already produced by maps-build: geometry left byte-identical (use --force to re-optimise)');
   } else {
     await optimizeDocument(doc);
+    stripEditorExtras(doc);
     stripped = stripDocumentDates(doc, { generator: GENERATOR });
     out = Buffer.from(await io.writeBinary(doc));
   }
@@ -120,11 +101,9 @@ async function buildMap(io, id, srcFlag) {
   if (manifest.lighting.lightmap && holders.length === 0) throw new Error(`${id}: no ${manifest.lighting.lightmap.holderPrefix} holder meshes survived`);
 
   const soup = buildCollisionSoup(three.gltf.scene, manifest.collision);
-  const bvh = buildBVH(soup.positions);
+  const bvh = buildBVH(soup.positions, soup.solids);
   const sb = soupBounds(soup.positions);
-  const vmin = sb.min.map((v, i) => Math.max(v, manifest.bounds.min[i]));
-  const vmax = sb.max.map((v, i) => Math.min(v, manifest.bounds.max[i]));
-  const occ = generateOccluders(soup.positions, { min: vmin, max: vmax });
+  const occ = generateOccluders(soup.positions, occluderVolume(soup.positions, manifest.bounds));
 
   const layout = validateLayout(manifest, bvh, occ.boxes);
   const origins = manifest.spawns.map(s => s.pos);
