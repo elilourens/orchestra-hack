@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import type { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { bucketTriangles, cellKeyOf } from '../src/map/chunk.ts';
 
