@@ -12,6 +12,7 @@ export interface PlayerLike {
 export interface MatchLike {
   id: number;
   mapId: string;
+  mode?: string;
 }
 
 export interface WeaponLike {
@@ -75,7 +76,7 @@ export function matchSummaries(matches: readonly MatchLike[], players: readonly 
   for (const m of matches) {
     if (!isMapId(m.mapId)) continue;
     const count = players.filter(p => p.online && p.matchId === m.id).length;
-    out.push({ id: String(m.id), name: m.mapId === 'corgi-horror' ? 'Night Shift' : 'Corgi Cafe', mapId: m.mapId, mode: 'pvp', players: count, maxPlayers: STDB_MAX_PLAYERS, state: 'open' });
+    out.push({ id: String(m.id), name: m.mapId === 'corgi-horror' ? 'Night Shift' : 'Corgi Cafe', mapId: m.mapId, mode: m.mode === 'pvp' || m.mode === 'zombies' || m.mode === 'mixed' ? m.mode : 'mixed', players: count, maxPlayers: STDB_MAX_PLAYERS, state: 'open' });
   }
   out.sort((a, b) => b.players - a.players || a.id.localeCompare(b.id));
   return out;

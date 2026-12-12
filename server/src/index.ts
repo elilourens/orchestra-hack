@@ -36,6 +36,7 @@ import {
   PROJECTILE_TTL_MS,
   RESPAWN_MS,
   STARTER_WEAPONS,
+  FORGE_STARTER_WEAPONS,
   clampWeapon,
   hitDamage,
   pickSpawn,
@@ -461,7 +462,7 @@ function seedPresets(ctx: Ctx): void {
       prompt: '',
     });
   }
-  for (const st of STARTER_WEAPONS) {
+  for (const st of [...STARTER_WEAPONS, ...FORGE_STARTER_WEAPONS]) {
     const key = `starter:${st.key}`;
     if (have.has(key)) continue;
     ctx.db.weapon.insert({

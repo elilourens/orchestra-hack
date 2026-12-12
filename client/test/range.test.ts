@@ -68,7 +68,7 @@ describe('range links', () => {
     expect(q.get('stdb')).toBe('ws://h:1');
     expect(q.get('from')).toBe('/play.html');
     expect(menuHref(`?${q.toString()}`)).toBe('/play.html?stdb=ws%3A%2F%2Fh%3A1&db=x');
-    expect(menuHref('?from=https://evil.example/')).toBe('/play.html');
+    expect(menuHref('?from=https://evil.example/')).toBe('/');
     expect(PRESET_IDS.length).toBeGreaterThan(0);
   });
 });

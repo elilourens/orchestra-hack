@@ -15,7 +15,7 @@
     "balance:sim": "node scripts/balance-sim.mjs",
     "check": "pnpm guard && pnpm sync && pnpm typecheck && pnpm lint && pnpm test",
     "guard": "node scripts/guard.mjs",
-    "sync": "node scripts/sync-maps.mjs",
+    "sync": "node scripts/sync-maps.mjs && node scripts/sync-starters.mjs",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "lint": "eslint .",
     "test": "vitest run",

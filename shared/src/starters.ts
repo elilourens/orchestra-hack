@@ -1,3 +1,4 @@
+import { FORGE_STARTER_RAW } from './forgeStarters.gen.ts';
 import { clampWeapon, type WeaponStats } from './weapon.ts';
 
 export interface StarterWeapon {
@@ -5,6 +6,12 @@ export interface StarterWeapon {
   glbUrl: string;
   muzzle: [number, number, number];
   stats: WeaponStats;
+}
+
+export interface StarterRaw {
+  key: string;
+  muzzle: number[];
+  raw: Record<string, unknown>;
 }
 
 export const STARTER_RAW: { key: string; muzzle: [number, number, number]; raw: Record<string, unknown> }[] = [
@@ -42,6 +49,13 @@ export const STARTER_WEAPONS: readonly StarterWeapon[] = STARTER_RAW.map(s => ({
   stats: clampWeapon(s.raw),
 }));
 
+export const FORGE_STARTER_WEAPONS: readonly StarterWeapon[] = FORGE_STARTER_RAW.map(s => ({
+  key: `forge-${s.key}`,
+  glbUrl: `/api/forge/starter/weapons/${s.key}.glb`,
+  muzzle: [s.muzzle[0] ?? 0, s.muzzle[1] ?? 0, s.muzzle[2] ?? 0],
+  stats: clampWeapon(s.raw),
+}));
+
 const STARTER_URL_RE = /^\/weapons\/[a-z0-9-]{1,40}\.glb$/;
 
 export function isStarterGlbUrl(url: string): boolean {
@@ -49,5 +63,5 @@ export function isStarterGlbUrl(url: string): boolean {
 }
 
 export function starterByUrl(url: string): StarterWeapon | undefined {
-  return STARTER_WEAPONS.find(s => s.glbUrl === url);
+  return STARTER_WEAPONS.find(s => s.glbUrl === url) ?? FORGE_STARTER_WEAPONS.find(s => s.glbUrl === url);
 }

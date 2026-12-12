@@ -411,7 +411,7 @@ async function main() {
   await waitHttp(`http://127.0.0.1:${clientPort}/`, 30000);
   step('client preview served', { port: clientPort });
 
-  const base = `http://127.0.0.1:${clientPort}/?e2e=1&stdb=ws://127.0.0.1:${stdbPort}&db=${DB}`;
+  const base = `http://127.0.0.1:${clientPort}/harness.html?e2e=1&stdb=ws://127.0.0.1:${stdbPort}&db=${DB}`;
   let last = null;
   for (const [i, mapId] of maps.entries()) {
     if (last) {

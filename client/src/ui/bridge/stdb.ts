@@ -1,7 +1,8 @@
-import type { GenerateResult } from '@oh/shared';
+import type { CharacterResult as ForgeCharacterResult, GenerateResult } from '@oh/shared';
 import { DbConnection } from '../../bindings/index.ts';
 import { Signal } from '../core/signal.ts';
-import { forgeHealth, forgeStream } from './forgeHttp.ts';
+import { forgeCharacterStream, forgeHealth, forgeStream } from './forgeHttp.ts';
+import { mockLook } from './mockData.ts';
 import { MockBridge } from './mock.ts';
 import { matchSummaries, ownedWeapons, parseWeaponKey, type MatchLike, type PlayerLike, promptHit, roomMembers, type WeaponLike, weaponKey } from './stdbMap.ts';
 import { rememberForgedWeapon } from '../../range/owned.ts';
@@ -44,8 +45,8 @@ const STDB_CAPS: Capabilities = {
   ready: 'mock',
   loadout: 'live',
   secondarySlot: 'mock',
-  characters: 'mock',
-  characterForge: 'mock',
+  characters: 'live',
+  characterForge: 'live',
   forge: 'live',
   promptCache: 'live',
   endOfMatch: 'mock',
@@ -72,6 +73,7 @@ export class StdbBridge implements UiBridge {
   private readonly modeByMatch = new Map<string, GameMode>();
   private readonly started = new Set<string>();
   private secondary: string | null = null;
+  private readonly forgedCharacters = new Map<string, ForgeCharacterResult>();
   private refreshQueued = false;
   private readonly waiters: (() => boolean)[] = [];
 
@@ -112,7 +114,7 @@ export class StdbBridge implements UiBridge {
           .subscriptionBuilder()
           .onApplied(() => resolve())
           .onError(() => reject(new Error('Subscribing to the game state failed.')))
-          .subscribe(['SELECT * FROM player', 'SELECT * FROM match', 'SELECT * FROM weapon']);
+          .subscribe(['SELECT * FROM player', 'SELECT * FROM match', 'SELECT * FROM weapon', 'SELECT * FROM character']);
       });
       this.refresh();
       this.connection.set({ kind: 'online' });
@@ -169,7 +171,7 @@ export class StdbBridge implements UiBridge {
               clearTimeout(timer);
               fail('Subscribing to the game state failed.');
             })
-            .subscribe(['SELECT * FROM player', 'SELECT * FROM match', 'SELECT * FROM weapon']);
+            .subscribe(['SELECT * FROM player', 'SELECT * FROM match', 'SELECT * FROM weapon', 'SELECT * FROM character']);
         })
         .onConnectError((_ctx, err) => {
           clearTimeout(timer);
@@ -203,6 +205,20 @@ export class StdbBridge implements UiBridge {
     conn.db.weapon.onInsert(q);
     conn.db.weapon.onUpdate(q);
     conn.db.weapon.onDelete(q);
+    conn.db.character.onInsert(q);
+    conn.db.character.onDelete(q);
+  }
+
+  private characterRows(): { id: bigint; ownerId: string; name: string; glbUrl: string; prompt: string }[] {
+    if (!this.conn) return [];
+    return [...this.conn.db.character.iter()].map(c => ({ id: c.id, ownerId: c.owner.toHexString(), name: c.name, glbUrl: c.glbUrl, prompt: c.prompt }));
+  }
+
+  private ownedCharacters(): OwnedCharacter[] {
+    return this.characterRows()
+      .filter(c => c.ownerId === this.me)
+      .sort((a, b) => (a.id < b.id ? 1 : -1))
+      .map(c => ({ id: `c:${c.id}`, name: c.name, prompt: c.prompt, source: 'forged' as const, look: mockLook(c.prompt || c.name) }));
   }
 
   private queueRefresh(): void {
@@ -221,7 +237,7 @@ export class StdbBridge implements UiBridge {
 
   private matchRows(): MatchLike[] {
     if (!this.conn) return [];
-    return [...this.conn.db.match.iter()].map(m => ({ id: m.id, mapId: m.mapId }));
+    return [...this.conn.db.match.iter()].map(m => ({ id: m.id, mapId: m.mapId, mode: m.mode }));
   }
 
   private weaponRows(): WeaponLike[] {
@@ -242,11 +258,13 @@ export class StdbBridge implements UiBridge {
     this.matches.set(summaries);
     const weapons = ownedWeapons(this.weaponRows(), this.me);
     const mockInv = this.mock.inventory.get();
-    this.inventory.set({ weapons, characters: mockInv.characters });
+    this.inventory.set({ weapons, characters: this.conn ? this.ownedCharacters() : mockInv.characters });
     const primary = me && me.weaponId !== 0n ? weaponKey(me.weaponId) : (weapons[0]?.id ?? null);
     const secondary = this.secondary && weapons.some(w => w.id === this.secondary) ? this.secondary : (weapons.find(w => w.id !== primary)?.id ?? null);
     const prev = this.loadout.get();
-    const character = this.mock.loadout.get().character;
+    const wornUrl = me ? (this.conn?.db.player.identity.find(this.conn.identity!)?.characterUrl ?? '') : '';
+    const worn = wornUrl ? this.characterRows().find(c => c.glbUrl === wornUrl && c.ownerId === this.me) : undefined;
+    const character = this.conn ? (worn ? `c:${worn.id}` : null) : this.mock.loadout.get().character;
     if (prev.primary !== primary || prev.secondary !== secondary || prev.character !== character) this.loadout.set({ primary, secondary, character });
     if (me && me.matchId !== 0) {
       const m = summaries.find(s => s.id === String(me.matchId));
@@ -342,7 +360,13 @@ export class StdbBridge implements UiBridge {
 
   async equip(slot: LoadoutSlot, id: string): Promise<void> {
     if (slot === 'character') {
-      await this.mock.equip('character', id);
+      const m = /^c:(\d{1,20})$/.exec(id);
+      if (!m) throw new Error('That character is not on the server.');
+      const cid = BigInt(m[1]!);
+      await this.live().reducers.equipCharacter({ characterId: cid });
+      const url = this.characterRows().find(c => c.id === cid)?.glbUrl ?? '';
+      await this.until(() => (this.live().db.player.identity.find(this.live().identity!)?.characterUrl ?? '') === url);
+      this.refresh();
       return;
     }
     if (!this.inventory.get().weapons.some(w => w.id === id)) throw new Error('You do not own that item.');
@@ -392,12 +416,26 @@ export class StdbBridge implements UiBridge {
     return promptHit(prompt, this.weaponRows(), this.players());
   }
 
-  forgeCharacter(prompt: string, onEvent: (ev: CharacterEvent) => void, signal: AbortSignal): Promise<CharacterResult> {
-    return this.mock.forgeCharacter(prompt, onEvent, signal);
+  async forgeCharacter(prompt: string, onEvent: (ev: CharacterEvent) => void, signal: AbortSignal): Promise<CharacterResult> {
+    const res = await forgeCharacterStream(this.opts.forgeBase ?? '', { prompt, ...(this.me ? { owner: this.me } : {}) }, ev => {
+      if (ev.type === 'status') onEvent({ type: 'status', message: ev.message });
+      else if (ev.type === 'error') onEvent({ type: 'error', message: ev.message });
+    }, signal);
+    this.forgedCharacters.set(res.id, res);
+    const result: CharacterResult = { id: res.id, prompt, name: res.name, look: mockLook(prompt), cached: res.cached, mode: res.mode };
+    onEvent({ type: 'done', result });
+    return result;
   }
 
-  keepCharacter(result: CharacterResult): Promise<OwnedCharacter> {
-    return this.mock.keepCharacter(result);
+  async keepCharacter(result: CharacterResult): Promise<OwnedCharacter> {
+    const res = this.forgedCharacters.get(result.id);
+    if (!res) throw new Error('Forge the character again: the result expired.');
+    const before = new Set(this.characterRows().map(c => c.id));
+    await this.live().reducers.registerCharacter({ name: res.name, glbUrl: res.glbUrl, generator: res.generator, prompt: result.prompt, equip: false, receipt: res.receipt ?? '' });
+    await this.until(() => this.characterRows().some(c => !before.has(c.id) && c.ownerId === this.me));
+    this.refresh();
+    const row = this.characterRows().filter(c => !before.has(c.id) && c.ownerId === this.me).sort((a, b) => (a.id < b.id ? 1 : -1))[0]!;
+    return { id: `c:${row.id}`, name: row.name, prompt: row.prompt, source: 'forged', look: result.look };
   }
 
   assetUrl(path: string): string {

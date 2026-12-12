@@ -190,7 +190,7 @@ async function main() {
   const page = await context.newPage();
   attachConsole(page);
 
-  for (const entry of ['/play.html?range=1&e2e=1', '/?range=1&e2e=1']) {
+  for (const entry of ['/play.html?range=1&e2e=1', '/harness.html?range=1&e2e=1']) {
     await page.goto(`${origin}${entry}`);
     await page.waitForURL(u => u.pathname === '/range.html', { timeout: 60000 });
     const u = new URL(page.url());

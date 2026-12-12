@@ -8,7 +8,7 @@ export function rangeHref(search = location.search, from = location.pathname): s
   const q = new URLSearchParams(search);
   q.delete('range');
   q.delete('map');
-  q.set('from', from === RANGE_PAGE ? '/play.html' : from);
+  q.set('from', from === RANGE_PAGE ? '/' : from);
   return `${RANGE_PAGE}?${q.toString()}`;
 }
 
@@ -17,7 +17,7 @@ export function menuHref(search = location.search): string {
   const from = q.get('from');
   q.delete('from');
   q.delete('range');
-  const path = from && /^\/[a-z0-9-]*(\.html)?$/i.test(from) && from !== RANGE_PAGE ? from : '/play.html';
+  const path = from && /^\/[a-z0-9-]*(\.html)?$/i.test(from) && from !== RANGE_PAGE ? from : '/';
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }
