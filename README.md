@@ -21,9 +21,9 @@ pnpm exec playwright install chromium
 | `pnpm check` | Guard, map and starter sync, typecheck, lint and unit tests |
 | `pnpm e2e` | Phase 1 smoke: two headless players in PvP on both maps, hits, kills, respawn, scoreboard, a forged weapon |
 | `pnpm e2e:phase2` | Three players plus a late joiner in one mixed match on the horror map, then a two-player glossy map smoke (details below) |
-| `pnpm e2e:range` | Weapon test range: every starter weapon against the shared damage formula, moving target, dummy zombie |
+| `pnpm e2e:range` | Builds the client, serves the forge starter library in mock mode and fires every starter weapon in the weapon test range, checking each floating damage number against the shared hit formula and the predicted expected damage; moving rail target, measured TTK, dummy zombie. Output in `E2E_OUT/range` |
 | `pnpm e2e:ui` | Every UI screen at four widths with overlap audits, plus live checks through the real game |
-| `pnpm balance:sim` | TTK simulation over all starter weapons and 3000 randomized forged weapons; fails on outliers |
+| `pnpm balance:sim` | Simulates TTK for every preset, starter and forge library weapon plus 3000 randomized forged weapons with perfect, 60% and 35% accuracy at 5, 10, 25 and 50 m, prints a table, writes JSON to `E2E_OUT/balance` and fails on any weapon outside its archetype envelope (`--seed`, `--count`) |
 | `pnpm guard` | Fails on code comments, dates, date-like file names and secrets in tracked files, GLB JSON, binaries and image metadata |
 | `pnpm maps:import <dir> <id>` | Imports a published map folder into `maps/<id>/` (optimise, occluders, nav grid, zombie spawns, checks) |
 | `pnpm maps:build [id...]` | Re-optimises map GLBs, regenerates occluders and nav grids |
@@ -66,6 +66,12 @@ Movement is predicted on the client and validated on the server: per-update spee
 Forged assets are content-addressed (`/api/forge/assets/<id>.glb`). The forge signs each result with a per-run HMAC receipt bound to the player identity, asset, generator, stats and an expiry; the server verifies it before storing the weapon or character row. Every client renders other players' equipped weapons in hand and their worn characters, and late joiners load everything already forged. The starter set is the five Blender bake-off weapons plus the forge starter library (18 weapons, 5 characters), all seeded server-side with clamped stats.
 
 What is mocked or off: `FORGE_MOCK=1` mocks every external call (starter GLBs for bpy and img3d, templates for kit when `FORGE_KIT_LIVE=0`); concept images need an OpenAI key (mock image otherwise); `img3d-fal` is off by default.
+
+## Balance and weapon range
+
+`shared/src/balance/` holds the stats table: nine archetypes (pistol, smg, rifle, heavy, shotgun, sniper, crossbow, launcher, energy) derived from the weapon class plus name keywords, each with reference stats, recoil and stance spread handling and a TTK envelope (perfect-aim body TTK against 100 HP at the reference range, ceilings at range, a DPS cap). Derived metrics (expected shot damage from the real spread and hit geometry, shots to kill, TTK at range against players and zombie waves, DPS) live next to it. `clampWeapon` fits every weapon into its envelope by trading damage against fire rate, so the server and the forge share one balance.
+
+The weapon test range is `range.html`, also reached with `?range=1` on the game pages, `window.corgiRange.open()`, or the menu's Test range entry. It runs solo without a server: dummies at the 10, 25 and 50 m markers with head zones, moving rail targets, a dummy zombie with wave HP and speed, hit markers and damage numbers, a weapon rack with presets, starters, the forge library and locally kept forged weapons, and predicted against measured TTK and DPS. Keys: Q/E or 1-9 switch weapons, Z zombie wave, V zombie on or off, X reset targets, B back to the menu.
 
 ## Phase 2 end-to-end test
 

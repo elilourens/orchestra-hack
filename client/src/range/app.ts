@@ -1,4 +1,4 @@
-import { NoToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderer, type Object3D } from 'three';
+import { Box3, NoToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderer, type Object3D } from 'three';
 import {
   AIM_BODY_Y,
   HIT_ZONE_HEAD,
@@ -191,16 +191,8 @@ export class RangeApp {
   }
 
   private longest(obj: Object3D): number {
-    obj.updateMatrixWorld(true);
-    let m = 0;
-    obj.traverse(o => {
-      const mesh = o as unknown as { isMesh?: boolean; geometry?: { boundingBox: { max: Vector3; min: Vector3 } | null; computeBoundingBox(): void } };
-      if (!mesh.isMesh || !mesh.geometry) return;
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      const b = mesh.geometry.boundingBox!;
-      m = Math.max(m, b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
-    });
-    return m;
+    const size = new Box3().setFromObject(obj).getSize(new Vector3());
+    return Math.max(size.x, size.y, size.z);
   }
 
   spawn(): void {

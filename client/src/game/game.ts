@@ -804,6 +804,7 @@ export class Game {
     const dx = z.pos.x - ex;
     const dy = ty - ey;
     const dz = z.pos.z - ez;
+    this.recoil.reset();
     this.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
     return true;
   }
