@@ -11,5 +11,6 @@ export default __t.row({
     seq: __t.u32(),
     correction: __t.u32(),
     spawnSeq: __t.u32().name("spawn_seq"),
+    teleportSeq: __t.u32().name("teleport_seq"),
     atMicros: __t.u64().name("at_micros"),
 });

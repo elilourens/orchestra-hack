@@ -2,7 +2,7 @@ import { HIT_ZONE_HEAD, MAX_HP, STAMINA_MAX, WAVE_PHASE_ACTIVE } from '@oh/share
 import type { Game } from '../../game/game.ts';
 import type { HitView, Net, ZombieHitView } from '../../net/net.ts';
 import { Bus, Signal } from '../core/signal.ts';
-import type { UiSettings } from '../core/settings.ts';
+import { QUALITY, type UiSettings } from '../core/settings.ts';
 import { EMPTY_HUD, type GameEvents, type GameHost, type HudState, type ScoreRow, type StartOptions } from '../game/types.ts';
 
 function sameHud(a: HudState, b: HudState): boolean {
@@ -26,9 +26,9 @@ function sameHud(a: HudState, b: HudState): boolean {
 }
 
 export class IntegratedGame implements GameHost {
-  readonly hud = new Signal<HudState>({ ...EMPTY_HUD });
-  readonly scoreboard = new Signal<ScoreRow[]>([]);
-  readonly events = new Bus<GameEvents>();
+  readonly hud: Signal<HudState> = new Signal<HudState>({ ...EMPTY_HUD });
+  readonly scoreboard: Signal<ScoreRow[]> = new Signal<ScoreRow[]>([]);
+  readonly events: Bus<GameEvents> = new Bus<GameEvents>();
   private readonly game: Game;
   private readonly net: Net;
   private running = false;
@@ -43,7 +43,12 @@ export class IntegratedGame implements GameHost {
     this.events.emit('pointerLock', { locked: document.pointerLockElement === this.game.canvas });
   };
 
-  constructor(game: Game, net: Net) {
+  constructor(game: Game, net: Net, signals?: { hud: Signal<HudState>; scoreboard: Signal<ScoreRow[]>; events: Bus<GameEvents> }) {
+    if (signals) {
+      this.hud = signals.hud;
+      this.scoreboard = signals.scoreboard;
+      this.events = signals.events;
+    }
     this.game = game;
     this.net = net;
     net.onHit(h => this.onHit(h));
@@ -185,9 +190,9 @@ export class IntegratedGame implements GameHost {
     }
     try {
       const r = this.game.canvas.requestPointerLock() as unknown;
-      if (r instanceof Promise) r.catch(() => undefined);
+      if (r instanceof Promise) r.catch(() => this.events.emit('pointerLock', { locked: false }));
     } catch {
-      return;
+      this.events.emit('pointerLock', { locked: false });
     }
   }
 
@@ -197,8 +202,19 @@ export class IntegratedGame implements GameHost {
 
   applySettings(s: UiSettings): void {
     this.settings = s;
-    const cam = this.game.camera;
-    cam.fov = s.fov;
-    cam.updateProjectionMatrix();
+    const g = this.game;
+    g.camera.fov = s.fov;
+    g.camera.updateProjectionMatrix();
+    g.sensitivity = s.sensitivity;
+    g.invertY = s.invertY;
+    g.setBinds(s.keys);
+    const q = QUALITY[s.quality];
+    g.postEnabled = q.postFx;
+    g.maxRenderScale = q.renderScale;
+    if (g.renderScale > q.renderScale) g.setRenderScale(q.renderScale);
+  }
+
+  setSlots(primary: bigint | null, secondary: bigint | null): void {
+    this.game.slots = { primary, secondary };
   }
 }

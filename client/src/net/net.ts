@@ -92,6 +92,7 @@ export interface LocalPoseView {
   seq: number;
   correction: number;
   spawnSeq: number;
+  flags: number;
 }
 
 export interface HitView {
@@ -181,6 +182,10 @@ export class Net {
   private readonly weaponL: Listener<WeaponView>[] = [];
   private readonly playerL: Listener<PlayerView>[] = [];
   private readonly zombieHitL: Listener<ZombieHitView>[] = [];
+  private readonly disconnectL: (() => void)[] = [];
+  private readonly teleportSeqs = new Map<string, number>();
+  private scopeHandle: { unsubscribe(): void } | null = null;
+  private scopedMatch = 0;
 
   constructor(url: string, db: string) {
     this.url = url;
@@ -205,6 +210,41 @@ export class Net {
 
   onPlayer(cb: Listener<PlayerView>): void {
     this.playerL.push(cb);
+  }
+
+  onDisconnect(cb: () => void): void {
+    this.disconnectL.push(cb);
+  }
+
+  private scopeTo(matchId: number): void {
+    if (!this.conn || matchId === this.scopedMatch) return;
+    this.scopedMatch = matchId;
+    const prev = this.scopeHandle;
+    this.scopeHandle = null;
+    if (prev) {
+      try {
+        prev.unsubscribe();
+      } catch {
+        this.rejected++;
+      }
+    }
+    this.remotes.clear();
+    this.remoteFlags.clear();
+    this.teleportSeqs.clear();
+    this.projectiles.clear();
+    this.zombies.clear();
+    if (matchId === 0) return;
+    const conn = this.conn;
+    const scoped = ['pose', 'projectile', 'zombie', 'hit_event', 'shot_event', 'zombie_hit'].map(t => `SELECT * FROM ${t} WHERE match_id = ${matchId}`);
+    this.scopeHandle = conn
+      .subscriptionBuilder()
+      .onApplied(() => {
+        if (this.scopedMatch !== matchId) return;
+        for (const p of conn.db.pose.iter()) this.upsertPose(p);
+        for (const p of conn.db.projectile.iter()) this.upsertProjectile(p);
+        for (const z of conn.db.zombie.iter()) this.upsertZombie(z);
+      })
+      .subscribe(scoped);
   }
 
   onZombieHit(cb: Listener<ZombieHitView>): void {
@@ -253,20 +293,19 @@ export class Net {
               this.connected = true;
               for (const r of conn.db.player.iter()) this.upsertPlayer(r);
               for (const w of conn.db.weapon.iter()) this.upsertWeapon(w);
-              for (const p of conn.db.pose.iter()) this.upsertPose(p);
-              for (const p of conn.db.projectile.iter()) this.upsertProjectile(p);
               for (const c of conn.db.character.iter()) this.upsertCharacter(c);
               for (const m of conn.db.match.iter()) this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
-              for (const z of conn.db.zombie.iter()) this.upsertZombie(z);
               for (const w of conn.db.wave.iter()) this.upsertWave(w);
               done();
             })
             .onError(() => done(new Error('subscription failed')))
-            .subscribe([tables.player, tables.pose, tables.weapon, tables.match, tables.hitEvent, tables.shotEvent, tables.projectile, tables.zombie, tables.wave, tables.zombieHit, tables.character]);
+            .subscribe([tables.player, tables.weapon, tables.match, tables.wave, tables.character]);
         })
         .onConnectError((_c, e) => done(e))
         .onDisconnect(() => {
+          const was = this.connected;
           this.connected = false;
+          if (was) for (const l of this.disconnectL) l();
         });
       const b = token ? builder.withToken(token) : builder;
       this.conn = b.build();
@@ -374,7 +413,10 @@ export class Net {
       lastKiller: r.lastKiller,
     };
     this.players.set(v.id, v);
-    if (v.id === this.localId) this.localMatchId = v.matchId;
+    if (v.id === this.localId) {
+      this.localMatchId = v.matchId;
+      this.scopeTo(v.matchId);
+    }
     for (const l of this.playerL) l(v);
   }
 
@@ -390,13 +432,14 @@ export class Net {
     for (const l of this.weaponL) l(v);
   }
 
-  private upsertPose(r: { identity: Identity; matchId: number; x: number; y: number; z: number; yaw: number; pitch: number; flags: number; seq: number; correction: number; spawnSeq: number; atMicros: bigint }): void {
+  private upsertPose(r: { identity: Identity; matchId: number; x: number; y: number; z: number; yaw: number; pitch: number; flags: number; seq: number; correction: number; spawnSeq: number; teleportSeq: number; atMicros: bigint }): void {
+    if (r.matchId !== this.localMatchId) return;
     const id = hex(r.identity);
     const serverMs = Number(r.atMicros) / 1000;
     const now = performance.now();
     this.clock.observe(serverMs, now);
     if (id === this.localId) {
-      const v: LocalPoseView = { x: r.x, y: r.y, z: r.z, yaw: r.yaw, seq: r.seq, correction: r.correction, spawnSeq: r.spawnSeq };
+      const v: LocalPoseView = { x: r.x, y: r.y, z: r.z, yaw: r.yaw, seq: r.seq, correction: r.correction, spawnSeq: r.spawnSeq, flags: r.flags };
       this.localPose = v;
       for (const l of this.localPoseL) l(v);
       return;
@@ -407,8 +450,10 @@ export class Net {
       this.remotes.set(id, buf);
     }
     const prevSpawn = this.remoteFlags.get(id);
-    if (prevSpawn !== undefined && prevSpawn !== r.spawnSeq) buf.clear();
+    const prevTeleport = this.teleportSeqs.get(id);
+    if ((prevSpawn !== undefined && prevSpawn !== r.spawnSeq) || (prevTeleport !== undefined && prevTeleport !== r.teleportSeq)) buf.clear();
     this.remoteFlags.set(id, r.spawnSeq);
+    this.teleportSeqs.set(id, r.teleportSeq);
     buf.push(serverMs, r.x, r.y, r.z, r.yaw, r.pitch, r.flags);
   }
 
@@ -422,6 +467,7 @@ export class Net {
   }
 
   private upsertZombie(r: { id: bigint; matchId: number; x: number; y: number; z: number; yaw: number; hp: number; maxHp: number; speed: number; state: number; kind: number; atMicros: bigint }): void {
+    if (r.matchId !== this.localMatchId) return;
     const id = r.id.toString();
     let z = this.zombies.get(id);
     if (!z) {
@@ -481,6 +527,11 @@ export class Net {
   async setCharacter(glbUrl: string): Promise<void> {
     if (!this.conn) throw new Error('not connected');
     await this.conn.reducers.setCharacter({ glbUrl });
+  }
+
+  async redeploy(spawnHint: number): Promise<void> {
+    if (!this.conn) throw new Error('not connected');
+    await this.conn.reducers.redeploy({ spawnHint });
   }
 
   async leaveMatch(): Promise<void> {

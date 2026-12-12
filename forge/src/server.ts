@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, fstatSync, openSync } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CharacterEvent, CharacterRequest, ForgeEvent, GenerateRequest } from '@oh/shared';
@@ -59,17 +60,25 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(data);
 }
 
-function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
+function readBody(req: IncomingMessage, maxBytes: number, deadlineMs = 10_000): Promise<string> {
   return new Promise((resolve, reject) => {
+    let failed = false;
+    const timer = setTimeout(() => {
+      failed = true;
+      reject(new HttpError(408, 'request body timed out'));
+      req.destroy();
+    }, deadlineMs);
+    const finish = () => clearTimeout(timer);
+    req.once('close', finish);
     const declared = Number(req.headers['content-length'] ?? 0);
     if (declared > maxBytes) {
+      finish();
       reject(new HttpError(413, 'body too large'));
       req.resume();
       return;
     }
     const chunks: Buffer[] = [];
     let size = 0;
-    let failed = false;
     req.on('data', (c: Buffer) => {
       if (failed) return;
       size += c.length;
@@ -82,6 +91,7 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
       chunks.push(c);
     });
     req.on('end', () => {
+      finish();
       if (!failed) resolve(Buffer.concat(chunks).toString('utf8'));
     });
     req.on('error', e => {
@@ -107,6 +117,24 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
   const limiter = new RateLimiter(envInt(env, 'FORGE_RATE_LIMIT', 60, 1, 100000));
   const assetLimiter = new RateLimiter(envInt(env, 'FORGE_ASSET_RATE_LIMIT', 1200, 1, 1000000));
   const maxBody = envInt(env, 'FORGE_MAX_BODY', 16 * 1024, 256, 1024 * 1024);
+  const bodyDeadline = envInt(env, 'FORGE_BODY_TIMEOUT_MS', 10_000, 500, 120_000);
+  const maxJobs = envInt(env, 'FORGE_MAX_JOBS', 6, 1, 1000);
+  let jobs = 0;
+  const admit = async <R>(res: ServerResponse, job: (signal: AbortSignal) => Promise<R>): Promise<R> => {
+    if (jobs >= maxJobs) throw Object.assign(new HttpError(503, 'forge is busy, try again shortly'), { retryAfterS: 5 });
+    jobs++;
+    const ac = new AbortController();
+    const onClose = () => {
+      if (!res.writableFinished) ac.abort();
+    };
+    res.once('close', onClose);
+    try {
+      return await job(ac.signal);
+    } finally {
+      jobs--;
+      res.off('close', onClose);
+    }
+  };
   const log = o.log ?? (() => undefined);
 
   const readRequest = async (req: IncomingMessage): Promise<GenerateRequest> => {
@@ -114,7 +142,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     if (!rl.ok) throw Object.assign(new HttpError(429, 'rate limit exceeded'), { retryAfterS: rl.retryAfterS });
     const ct = String(req.headers['content-type'] ?? '');
     if (ct && !ct.includes('json')) throw new HttpError(415, 'content-type must be application/json');
-    const text = await readBody(req, maxBody);
+    const text = await readBody(req, maxBody, bodyDeadline);
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -145,32 +173,55 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
 
   const handleGenerate = async (req: IncomingMessage, res: ServerResponse, stream: boolean): Promise<void> => {
     const request = await readRequest(req);
-    if (!stream) {
-      sendJson(res, 200, await service.generate(request));
-      return;
-    }
-    await streamJob(res, onStatus => service.generate(request, onStatus));
+    await admit(res, async signal => {
+      if (!stream) {
+        sendJson(res, 200, await service.generate(request, undefined, signal));
+        return;
+      }
+      await streamJob(res, onStatus => service.generate(request, onStatus, signal));
+    });
   };
 
   const handleCharacter = async (req: IncomingMessage, res: ServerResponse, stream: boolean): Promise<void> => {
     const r = await readRequest(req);
     const request: CharacterRequest = { prompt: r.prompt, noCache: r.noCache === true };
     if (r.generator) request.generator = r.generator;
-    if (!stream) {
-      sendJson(res, 200, await service.generateCharacter(request));
-      return;
-    }
-    await streamJob(res, onStatus => service.generateCharacter(request, onStatus));
+    await admit(res, async signal => {
+      if (!stream) {
+        sendJson(res, 200, await service.generateCharacter(request, undefined, signal));
+        return;
+      }
+      await streamJob(res, onStatus => service.generateCharacter(request, onStatus, signal));
+    });
   };
 
-  const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string): void => {
-    const size = statSync(file).size;
-    res.writeHead(200, { 'content-type': type, 'content-length': size, 'cache-control': 'public, max-age=3600' });
+  const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string, cache: string): void => {
+    let fd: number;
+    try {
+      fd = openSync(file, 'r');
+    } catch {
+      throw new HttpError(404, 'not found');
+    }
+    let size: number;
+    try {
+      size = fstatSync(fd).size;
+    } catch {
+      closeSync(fd);
+      throw new HttpError(404, 'not found');
+    }
+    res.writeHead(200, { 'content-type': type, 'content-length': size, 'cache-control': cache });
     if (req.method === 'HEAD') {
+      closeSync(fd);
       res.end();
       return;
     }
-    createReadStream(file).pipe(res);
+    const stream = createReadStream('', { fd, autoClose: true });
+    pipeline(stream, res, err => {
+      if (!err) return;
+      stream.destroy();
+      res.destroy();
+      if ((err as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') log(`forge: asset stream failed: ${scrubSecrets(err.message, env)}`);
+    });
   };
 
   const handleStarter = (req: IncomingMessage, res: ServerResponse, rest: string): void => {
@@ -184,7 +235,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     if (!m) throw new HttpError(404, 'not found');
     const entry = findStarter(m[1] === 'characters' ? 'character' : 'weapon', m[2]!);
     if (!entry || !existsSync(entry.file)) throw new HttpError(404, 'not found');
-    sendFile(req, res, entry.file, 'model/gltf-binary');
+    sendFile(req, res, entry.file, 'model/gltf-binary', 'public, max-age=3600');
   };
 
   const handleAsset = (req: IncomingMessage, res: ServerResponse, name: string): void => {
@@ -194,18 +245,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     if (!m || !ASSET_ID_RE.test(m[1]!)) throw new HttpError(404, 'not found');
     const id = m[1]!;
     const file = m[2] === 'glb' ? service.store.glbPath(id) : service.store.statsPath(id);
-    if (!existsSync(file)) throw new HttpError(404, 'not found');
-    const size = statSync(file).size;
-    res.writeHead(200, {
-      'content-type': m[2] === 'glb' ? 'model/gltf-binary' : 'application/json; charset=utf-8',
-      'content-length': size,
-      'cache-control': 'public, max-age=31536000, immutable',
-    });
-    if (req.method === 'HEAD') {
-      res.end();
-      return;
-    }
-    createReadStream(file).pipe(res);
+    sendFile(req, res, file, m[2] === 'glb' ? 'model/gltf-binary' : 'application/json; charset=utf-8', 'public, max-age=31536000, immutable');
   };
 
   const server = createServer((req, res) => {
@@ -250,7 +290,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     run().catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof ValidationError ? 400 : 500;
       const retry = (e as { retryAfterS?: number }).retryAfterS;
-      if (status === 429 && retry && !res.headersSent) res.setHeader('retry-after', String(retry));
+      if ((status === 429 || status === 503) && retry && !res.headersSent) res.setHeader('retry-after', String(retry));
       const message = scrubSecrets(e instanceof Error ? e.message : 'internal error', env).slice(0, 300);
       if (status === 500) log(`forge: request failed: ${message}`);
       if (res.headersSent) {

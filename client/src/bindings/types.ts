@@ -14,6 +14,7 @@ export const Combat = __t.object("Combat", {
     reloadUntil: __t.u64(),
     lastFireAt: __t.u64(),
     shotsFired: __t.u32(),
+    equipUntil: __t.u64(),
 });
 export type Combat = __Infer<typeof Combat>;
 export const HitEvent = __t.object("HitEvent", {
@@ -43,6 +44,13 @@ export const HitLog = __t.object("HitLog", {
     hpAfter: __t.f32(),
 });
 export type HitLog = __Infer<typeof HitLog>;
+export const Magazine = __t.object("Magazine", {
+    key: __t.string(),
+    identity: __t.identity(),
+    ammo: __t.u32(),
+    reloadUntil: __t.u64(),
+});
+export type Magazine = __Infer<typeof Magazine>;
 export const Match = __t.object("Match", {
     id: __t.u32(),
     key: __t.string(),
@@ -57,6 +65,10 @@ export const MoveState = __t.object("MoveState", {
     winDist: __t.f32(),
     winMs: __t.f32(),
     crouchMs: __t.f32(),
+    elevatedMs: __t.f32(),
+    budgetStart: __t.u64(),
+    budgetCount: __t.u32(),
+    lastHistAt: __t.u64(),
 });
 export type MoveState = __Infer<typeof MoveState>;
 export const Player = __t.object("Player", {
@@ -76,6 +88,10 @@ export const Player = __t.object("Player", {
     zombieKills: __t.u32(),
     score: __t.u32(),
     characterUrl: __t.string(),
+    lastDamagedAt: __t.u64(),
+    lastJoinAt: __t.u64(),
+    connections: __t.u32(),
+    lastSeen: __t.u64(),
 });
 export type Player = __Infer<typeof Player>;
 export const Pose = __t.object("Pose", {
@@ -90,6 +106,7 @@ export const Pose = __t.object("Pose", {
     seq: __t.u32(),
     correction: __t.u32(),
     spawnSeq: __t.u32(),
+    teleportSeq: __t.u32(),
     atMicros: __t.u64(),
 });
 export type Pose = __Infer<typeof Pose>;
@@ -115,6 +132,8 @@ export const Projectile = __t.object("Projectile", {
     vy: __t.f32(),
     vz: __t.f32(),
     bornAt: __t.u64(),
+    travelled: __t.f32(),
+    statsJson: __t.string(),
 });
 export type Projectile = __Infer<typeof Projectile>;
 export const ProjectileTimer = __t.object("ProjectileTimer", {
@@ -191,10 +210,7 @@ export const ZombieBrain = __t.object("ZombieBrain", {
     repathAt: __t.u64(),
     lastAttackAt: __t.u64(),
     damage: __t.f32(),
-    px: __t.f32(),
-    py: __t.f32(),
-    pz: __t.f32(),
-    pAt: __t.u64(),
+    hist: __t.string(),
 });
 export type ZombieBrain = __Infer<typeof ZombieBrain>;
 export const ZombieHit = __t.object("ZombieHit", {

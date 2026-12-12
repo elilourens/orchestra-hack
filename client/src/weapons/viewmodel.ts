@@ -24,13 +24,36 @@ import type { WeaponClass } from '@oh/shared';
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const glbCache = new Map<string, Promise<Object3D>>();
+export const GLB_CACHE_MAX = 32;
+
+export function disposeObject(obj: Object3D): void {
+  obj.traverse(o => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    const mats = (Array.isArray(m.material) ? m.material : [m.material]) as Material[];
+    for (const mat of mats) {
+      for (const v of Object.values(mat)) if (v && typeof v === 'object' && (v as { isTexture?: boolean }).isTexture) (v as { dispose(): void }).dispose();
+      mat.dispose();
+    }
+  });
+}
 
 export function loadWeaponGlb(url: string): Promise<Object3D> {
   let p = glbCache.get(url);
-  if (!p) {
-    p = loader.loadAsync(url).then(g => g.scene);
+  if (p) {
+    glbCache.delete(url);
     glbCache.set(url, p);
-    p.catch(() => glbCache.delete(url));
+    return p;
+  }
+  p = loader.loadAsync(url).then(g => g.scene);
+  glbCache.set(url, p);
+  p.catch(() => glbCache.delete(url));
+  while (glbCache.size > GLB_CACHE_MAX) {
+    const oldest = glbCache.keys().next().value as string;
+    const evicted = glbCache.get(oldest);
+    glbCache.delete(oldest);
+    evicted?.then(disposeObject, () => undefined);
   }
   return p;
 }
@@ -111,7 +134,10 @@ export class Viewmodel {
   }
 
   private mount(obj: Object3D, muzzle: Vector3 | null): void {
-    if (this.current) this.holder.remove(this.current);
+    if (this.current) {
+      this.holder.remove(this.current);
+      if (this.current.userData.owned) disposeObject(this.current);
+    }
     const box = new Box3().setFromObject(obj);
     const size = new Vector3();
     box.getSize(size);
@@ -136,6 +162,7 @@ export class Viewmodel {
   setProcedural(cls: WeaponClass): void {
     this.token++;
     const g = proceduralWeapon(cls);
+    g.userData.owned = true;
     this.mount(g, g.userData.muzzle as Vector3);
     this.currentUrl = null;
   }
@@ -152,6 +179,15 @@ export class Viewmodel {
     } catch {
       if (my === this.token) this.setProcedural(cls);
       return false;
+    }
+  }
+
+  dispose(): void {
+    this.token++;
+    if (this.current) {
+      this.holder.remove(this.current);
+      if (this.current.userData.owned) disposeObject(this.current);
+      this.current = null;
     }
   }
 

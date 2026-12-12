@@ -16,4 +16,8 @@ export default __t.row({
     zombieKills: __t.u32().name("zombie_kills"),
     score: __t.u32(),
     characterUrl: __t.string().name("character_url"),
+    lastDamagedAt: __t.u64().name("last_damaged_at"),
+    lastJoinAt: __t.u64().name("last_join_at"),
+    connections: __t.u32(),
+    lastSeen: __t.u64().name("last_seen"),
 });

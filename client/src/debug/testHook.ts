@@ -6,6 +6,9 @@ export interface TestHook {
   errors: string[];
   state(): unknown;
   join(mapId: string, spawnHint: number, mode?: GameMode): Promise<boolean>;
+  redeploy(spawnHint: number): Promise<{ ok: boolean; reason: string }>;
+  corrections(): number;
+  netDebug(): unknown;
   aimAtZombie(zombieId: string, zone: 'head' | 'body'): boolean;
   zombies(): unknown[];
   resetMaxSpeed(): void;
@@ -88,6 +91,27 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     },
     aimAt(id, zone) {
       return game.aimAt(id, zone);
+    },
+    async redeploy(spawnHint) {
+      const before = game.net.localPose?.spawnSeq ?? -1;
+      try {
+        await game.net.redeploy(spawnHint);
+      } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      }
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline) {
+        if ((game.net.localPose?.spawnSeq ?? -1) !== before) return { ok: true, reason: '' };
+        await new Promise(r => setTimeout(r, 30));
+      }
+      return { ok: false, reason: 'no respawn pose' };
+    },
+    corrections() {
+      return game.corrections;
+    },
+    netDebug() {
+      const now = game.net.clock.toServer(performance.now());
+      return [...game.net.remotes.entries()].map(([id, b]) => ({ id: id.slice(0, 8), size: b.size, latest: b.latest(), now }));
     },
     aimAtZombie(id, zone) {
       return game.aimAtZombie(id, zone);

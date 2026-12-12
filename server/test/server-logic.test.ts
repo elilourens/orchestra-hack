@@ -7,6 +7,7 @@ import {
   maxHorizontalStep,
   resolveHitscan,
   rewindTime,
+  MIN_REWIND_MS,
   sanitizePlayerName,
   splashTargets,
   stepProjectile,
@@ -111,7 +112,7 @@ describe('hitscan resolution', () => {
     const atNow = resolveHitscan(w, p(0, 1.0, 10), p(0, 0, -1), 100, 1, [{ id: 'b', history }], rewindTime(now, 0), []);
     expect(atNow).toHaveLength(0);
     expect(rewindTime(now, 99999)).toBe(now - MAX_REWIND_MS);
-    expect(rewindTime(now, -5)).toBe(now);
+    expect(rewindTime(now, -5)).toBe(now - MIN_REWIND_MS);
   });
 
   it('aggregates shotgun pellets per victim', () => {

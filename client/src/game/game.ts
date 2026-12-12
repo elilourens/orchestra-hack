@@ -78,6 +78,29 @@ export interface RemoteState {
   characterGlb: string;
 }
 
+export type GameAction = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'reload' | 'primary' | 'secondary' | 'scoreboard';
+
+export const DEFAULT_BINDS: Record<GameAction, string> = {
+  forward: 'KeyW',
+  back: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  crouch: 'ControlLeft',
+  sprint: 'ShiftLeft',
+  reload: 'KeyR',
+  primary: 'Digit1',
+  secondary: 'Digit2',
+  scoreboard: 'Tab',
+};
+
+const ALT_BINDS: Partial<Record<GameAction, string[]>> = {
+  forward: ['ArrowUp'],
+  back: ['ArrowDown'],
+  crouch: ['KeyC'],
+  sprint: ['ShiftRight'],
+};
+
 export interface ZombieState {
   id: string;
   hp: number;
@@ -143,6 +166,13 @@ export class Game {
   mode: GameMode = DEFAULT_MODE;
   readonly horde: Horde;
   maxSpeedSeen = 0;
+  corrections = 0;
+  sensitivity = 1;
+  invertY = false;
+  binds: Record<GameAction, string> = { ...DEFAULT_BINDS };
+  slots: { primary: bigint | null; secondary: bigint | null } = { primary: null, secondary: null };
+  private readonly abort = new AbortController();
+  private raf = 0;
   private lastPosX = 0;
   private lastPosZ = 0;
   private readonly frameMs = new Float32Array(FRAME_SAMPLES);
@@ -185,17 +215,22 @@ export class Game {
     this.fx = new Fx(this.scene);
     this.horde = new Horde(this.scene);
     net.onZombieHit(h => this.onZombieHit(h));
+    net.onDisconnect(() => this.hud.setDisconnected(true));
     this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
     this.viewmodel.setProcedural('pistol');
-    window.addEventListener('resize', () => this.resize());
+    const sig = { signal: this.abort.signal };
+    window.addEventListener('resize', () => this.resize(), sig);
     net.onLocalPose(p => this.onLocalPose(p));
     net.onHit(h => this.onHit(h));
     net.onShot(s => this.onShot(s));
     this.bindInput();
   }
 
+  maxRenderScale = 1;
+  postEnabled = true;
+
   setRenderScale(scale: number): void {
-    const next = Math.min(1, Math.max(0.4, Math.round(scale * 20) / 20));
+    const next = Math.min(this.maxRenderScale, Math.max(0.4, Math.round(scale * 20) / 20));
     if (next === this.renderScale) return;
     this.renderScale = next;
     this.renderer.setPixelRatio(this.basePixelRatio * next);
@@ -212,7 +247,7 @@ export class Game {
     this.scaleAccMs = 0;
     this.scaleFrames = 0;
     if (avg > 24) this.setRenderScale(this.renderScale - 0.15);
-    else if (avg < 13 && this.renderScale < 1) this.setRenderScale(this.renderScale + 0.05);
+    else if (avg < 13 && this.renderScale < this.maxRenderScale) this.setRenderScale(this.renderScale + 0.05);
   }
 
   private resize(): void {
@@ -226,47 +261,101 @@ export class Game {
   }
 
   private bindInput(): void {
-    window.addEventListener('keydown', e => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
-      this.setKey(e.code, true);
-      if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
-    });
-    window.addEventListener('keyup', e => this.setKey(e.code, false));
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.triggerHeld = false;
-    });
-    this.canvas.addEventListener('mousedown', e => {
-      if (document.pointerLockElement !== this.canvas) {
-        try {
-          const r = this.canvas.requestPointerLock() as unknown;
-          if (r && typeof (r as Promise<void>).catch === 'function') (r as Promise<void>).catch(() => undefined);
-        } catch {
+    const sig = { signal: this.abort.signal };
+    const interactive = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'BUTTON' || el.tagName === 'A' || el.isContentEditable);
+    };
+    window.addEventListener(
+      'keydown',
+      e => {
+        if (interactive(e.target) && !this.locked) return;
+        this.setKey(e.code, true);
+        if (this.locked && (e.code === this.binds.scoreboard || e.code === this.binds.jump || e.code === 'Tab' || e.code === 'Space')) e.preventDefault();
+      },
+      sig,
+    );
+    window.addEventListener('keyup', e => this.setKey(e.code, false), sig);
+    window.addEventListener(
+      'blur',
+      () => {
+        this.keys.clear();
+        this.triggerHeld = false;
+      },
+      sig,
+    );
+    document.addEventListener('pointerlockerror', () => this.hud.toast('Mouse capture was refused: click the view again or press Esc for the menu'), sig);
+    this.canvas.addEventListener(
+      'mousedown',
+      e => {
+        if (!this.locked) {
+          try {
+            const r = this.canvas.requestPointerLock() as unknown;
+            if (r && typeof (r as Promise<void>).catch === 'function') (r as Promise<void>).catch(() => this.hud.toast('Mouse capture was refused: click the view again'));
+          } catch {
+            this.hud.toast('Mouse capture is not available in this browser');
+          }
           return;
         }
-        return;
-      }
-      if (e.button === 0) this.setTrigger(true);
-    });
-    window.addEventListener('mouseup', e => {
-      if (e.button === 0) this.setTrigger(false);
-    });
-    document.addEventListener('mousemove', e => {
-      if (document.pointerLockElement !== this.canvas) return;
-      this.look(this.move.yaw - e.movementX * 0.0022, this.move.pitch - e.movementY * 0.0022);
-    });
+        if (e.button === 0) this.setTrigger(true);
+      },
+      sig,
+    );
+    window.addEventListener(
+      'mouseup',
+      e => {
+        if (e.button === 0) this.setTrigger(false);
+      },
+      sig,
+    );
+    document.addEventListener(
+      'mousemove',
+      e => {
+        if (!this.locked) return;
+        const k = 0.0022 * this.sensitivity;
+        this.look(this.move.yaw - e.movementX * k, this.move.pitch - e.movementY * k * (this.invertY ? -1 : 1));
+      },
+      sig,
+    );
+  }
+
+  held(a: GameAction): boolean {
+    if (this.keys.has(this.binds[a])) return true;
+    for (const c of ALT_BINDS[a] ?? []) if (this.keys.has(c)) return true;
+    return false;
+  }
+
+  setBinds(b: Partial<Record<GameAction, string>>): void {
+    const next = { ...DEFAULT_BINDS };
+    for (const k of Object.keys(next) as GameAction[]) {
+      const v = b[k];
+      if (typeof v === 'string' && /^[A-Za-z0-9]+$/.test(v)) next[k] = v;
+    }
+    this.binds = next;
+  }
+
+  switchSlot(slot: 'primary' | 'secondary'): void {
+    const id = this.slots[slot];
+    const me = this.net.me;
+    if (id === null || !me || me.weaponId === id) return;
+    void this.net.equipWeapon(id).catch(() => this.hud.toast('Cannot switch weapons right now'));
+  }
+
+  get locked(): boolean {
+    return document.pointerLockElement === this.canvas;
   }
 
   setKey(code: string, down: boolean): void {
     if (down) {
-      if (code === 'Space' && !this.keys.has('Space')) this.jumpQueued = true;
-      if (code === 'KeyR') this.reload();
-      if (code === 'Tab') this.hud.showBoard(true);
+      if (code === this.binds.jump && !this.keys.has(code)) this.jumpQueued = true;
+      if (code === this.binds.reload) this.reload();
+      if (code === this.binds.scoreboard) this.hud.showBoard(true);
+      if (code === this.binds.primary && !this.keys.has(code)) this.switchSlot('primary');
+      if (code === this.binds.secondary && !this.keys.has(code)) this.switchSlot('secondary');
       this.keys.add(code);
     } else {
       this.keys.delete(code);
-      if (code === 'Tab') this.hud.showBoard(false);
+      if (code === this.binds.scoreboard) this.hud.showBoard(false);
     }
   }
 
@@ -334,7 +423,7 @@ export class Game {
     this.camera.far = Math.max(20, Math.min(manifest.camera.far, fogReach));
     this.camera.fov = manifest.camera.fov;
     this.camera.updateProjectionMatrix();
-    const usePost = this.quality === 'high';
+    const usePost = this.quality === 'high' && this.postEnabled;
     this.renderer.toneMapping = usePost ? NoToneMapping : toneMappingOf(L.toneMapping);
     this.renderer.toneMappingExposure = L.exposure;
     this.map = await loadMap(manifest, this.renderer, this.scene, onProgress);
@@ -417,9 +506,18 @@ export class Game {
       this.snapToServer(p);
       return;
     }
+    const grounded = (p.flags & POSE_FLAG_GROUNDED) !== 0;
+    const crouch = (p.flags & POSE_FLAG_CROUCH) !== 0;
     if (p.correction !== this.lastCorrection) {
       this.lastCorrection = p.correction;
-      reconcile(this.move, this.history, p.seq, p.x, p.y, p.z, this.map.world, this.stats.moveMult);
+      this.corrections++;
+      reconcile(this.move, this.history, p.seq, p.x, p.y, p.z, this.map.world, this.stats.moveMult, { grounded, crouch, vx: 0, vy: 0, vz: 0 });
+      return;
+    }
+    const predicted = this.history.predictedAt(p.seq);
+    if (predicted && Math.hypot(predicted.px - p.x, predicted.py - p.y, predicted.pz - p.z) > 0.08) {
+      this.corrections++;
+      reconcile(this.move, this.history, p.seq, p.x, p.y, p.z, this.map.world, this.stats.moveMult, { grounded, crouch, vx: this.move.vx, vy: grounded ? 0 : this.move.vy, vz: this.move.vz });
       return;
     }
     this.history.dropThrough(p.seq);
@@ -572,14 +670,14 @@ export class Game {
     const f = this.frame;
     const k = this.keys;
     f.seq = ++this.seq;
-    f.fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
-    f.strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    f.fwd = (this.held('forward') ? 1 : 0) - (this.held('back') ? 1 : 0);
+    f.strafe = (this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0);
     if (k.has('ArrowLeft')) this.look(this.move.yaw + 1.8 * SIM_DT, this.move.pitch);
     if (k.has('ArrowRight')) this.look(this.move.yaw - 1.8 * SIM_DT, this.move.pitch);
     f.jump = this.jumpQueued;
     this.jumpQueued = false;
-    f.crouch = k.has('KeyC') || k.has('ControlLeft');
-    const wantSprint = (k.has('ShiftLeft') || k.has('ShiftRight')) && f.fwd > 0 && !f.crouch && !this.move.crouch;
+    f.crouch = this.held('crouch');
+    const wantSprint = this.held('sprint') && f.fwd > 0 && !f.crouch && !this.move.crouch;
     f.sprint = wantSprint && canSprint(this.stamina);
     f.yaw = this.move.yaw;
     f.pitch = this.move.pitch;
@@ -609,7 +707,7 @@ export class Game {
     if (speed < 20) this.maxSpeedSeen = Math.max(this.maxSpeedSeen, speed);
     this.sprinting = f.sprint && speed > 0.5;
     stepStamina(this.stamina, this.sprinting, SIM_DT);
-    this.history.push(f);
+    this.history.push(f, this.move.pos);
     this.teleportCooldown = Math.max(0, this.teleportCooldown - SIM_DT);
     if (this.teleportCooldown <= 0 && this.manifest) {
       this.tmpV.set(this.move.pos.x, this.move.pos.y + 0.5, this.move.pos.z);
@@ -778,10 +876,11 @@ export class Game {
   start(): void {
     this.lastT = performance.now();
     const loop = (t: number) => {
-      requestAnimationFrame(loop);
+      if (this.abort.signal.aborted) return;
+      this.raf = requestAnimationFrame(loop);
       this.tick(t);
     };
-    requestAnimationFrame(loop);
+    this.raf = requestAnimationFrame(loop);
   }
 
   private tick(t: number): void {
@@ -832,7 +931,7 @@ export class Game {
     this.updateProjectiles();
     this.horde.update(this.net.matchZombies(), this.net.clock.toServer(performance.now()), dt);
     this.fx.update(dt);
-    const moving = active && (this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD')) ? 1 : 0;
+    const moving = active && (this.held('forward') || this.held('back') || this.held('left') || this.held('right')) ? 1 : 0;
     this.viewmodel.update(dt, moving);
     if (me) {
       this.hud.setHp(me.alive ? me.hp : 0);
@@ -883,6 +982,10 @@ export class Game {
   }
 
   dispose(): void {
+    this.abort.abort();
+    cancelAnimationFrame(this.raf);
+    if (this.locked) document.exitPointerLock();
+    this.viewmodel.dispose();
     this.post?.dispose();
     this.map?.dispose();
     for (const a of this.avatars.values()) a.dispose(this.scene);

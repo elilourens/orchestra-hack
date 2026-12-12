@@ -236,3 +236,47 @@ export function jitterSpawn(g: NavGrid, s: readonly [number, number, number], sa
   const n = nearestNode(g, s[0], s[1], s[2], 6, 3);
   return n >= 0 ? { x: nodeX(g, n), y: g.y[n]!, z: nodeZ(g, n), node: n } : { x: s[0], y: s[1], z: s[2], node: -1 };
 }
+
+export const ZOMBIE_HISTORY_MS = 400;
+
+export function pushHistorySample(hist: string, tMs: number, x: number, y: number, z: number): string {
+  const keep = decodeHistory(hist).filter(h => h.t >= tMs - ZOMBIE_HISTORY_MS && h.t < tMs);
+  keep.push({ t: tMs, x, y, z, crouch: false });
+  return keep.map(h => `${Math.round(h.t)},${h.x.toFixed(3)},${h.y.toFixed(3)},${h.z.toFixed(3)}`).join(';');
+}
+
+export function decodeHistory(hist: string): { t: number; x: number; y: number; z: number; crouch: boolean }[] {
+  if (!hist) return [];
+  const out: { t: number; x: number; y: number; z: number; crouch: boolean }[] = [];
+  for (const part of hist.split(';')) {
+    const [t, x, y, z] = part.split(',').map(Number);
+    if ([t, x, y, z].every(v => Number.isFinite(v))) out.push({ t: t!, x: x!, y: y!, z: z!, crouch: false });
+  }
+  return out;
+}
+
+export class SpatialHash {
+  private readonly cells = new Map<number, number[]>();
+  readonly size: number;
+
+  constructor(size: number) {
+    this.size = size;
+  }
+
+  private key(cx: number, cz: number): number {
+    return (cx + 32768) * 65536 + (cz + 32768);
+  }
+
+  insert(id: number, x: number, z: number): void {
+    const k = this.key(Math.floor(x / this.size), Math.floor(z / this.size));
+    const list = this.cells.get(k);
+    if (list) list.push(id);
+    else this.cells.set(k, [id]);
+  }
+
+  query(x: number, z: number, cb: (id: number) => void): void {
+    const cx = Math.floor(x / this.size);
+    const cz = Math.floor(z / this.size);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const id of this.cells.get(this.key(cx + dx, cz + dz)) ?? []) cb(id);
+  }
+}

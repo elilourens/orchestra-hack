@@ -30,7 +30,9 @@ import {
   segmentBlocked,
   splashDamage,
   spreadDirection,
+  cellKey,
   type Box,
+  type NavGrid,
   type PoseSample,
   type ServerMap,
   type Teleport,
@@ -116,9 +118,58 @@ export function eyeOf(p: Pos, crouch: boolean): Pos {
   return { x: p.x, y: p.y + eyeHeight(crouch), z: p.z };
 }
 
+export const MIN_REWIND_MS = 40;
+
 export function rewindTime(nowMs: number, viewDelayMs: number): number {
-  const d = Math.min(Math.max(Number.isFinite(viewDelayMs) ? viewDelayMs : 0, 0), MAX_REWIND_MS);
+  const d = Math.min(Math.max(Number.isFinite(viewDelayMs) ? viewDelayMs : 0, MIN_REWIND_MS), MAX_REWIND_MS);
   return nowMs - d;
+}
+
+export function shotSeed(identityHex: string, shotsFired: number): number {
+  let h = 2166136261;
+  for (let i = 0; i < identityHex.length; i++) h = Math.imul(h ^ identityHex.charCodeAt(i), 16777619) >>> 0;
+  return (Math.imul(h ^ (shotsFired >>> 0), 2654435761) >>> 0) & 0x7fffffff;
+}
+
+export const SWEEP_HEIGHTS = [0.55, 1.1] as const;
+
+export function sweepBlocked(map: Pick<ServerMap, 'occluders'>, prev: Pos, next: Pos): boolean {
+  const dx = next.x - prev.x;
+  const dz = next.z - prev.z;
+  for (const h of SWEEP_HEIGHTS) {
+    const o = { x: prev.x, y: prev.y + h, z: prev.z };
+    const d = { x: dx, y: next.y - prev.y, z: dz };
+    const len = Math.hypot(d.x, d.y, d.z);
+    if (len < 1e-4) return false;
+    d.x /= len;
+    d.y /= len;
+    d.z /= len;
+    if (segmentBlocked(o, d, len, map.occluders, OCCLUDER_SHRINK)) return true;
+  }
+  return false;
+}
+
+export const MAX_ELEVATED_MS = 1500;
+export const MAX_FLOOR_CLEARANCE = 2.4;
+
+export function trackElevation(nav: NavGrid | null, p: Pos, elevatedMs: number, dtMs: number): number {
+  if (!nav) return 0;
+  const cx = Math.round(p.x / nav.cell);
+  const cz = Math.round(p.z / nav.cell);
+  let floor = -Infinity;
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      const list = nav.index.get(cellKey(cx + dx, cz + dz));
+      if (!list) continue;
+      for (const i of list) {
+        const y = nav.y[i]!;
+        if (y <= p.y + 0.3 && y > floor) floor = y;
+      }
+    }
+  }
+  if (floor === -Infinity) return 0;
+  if (p.y - floor <= MAX_FLOOR_CLEARANCE) return 0;
+  return elevatedMs + Math.min(Math.max(dtMs, 0), 1000);
 }
 
 export function effectiveRange(w: Pick<WeaponStats, 'range'>, maxDist: number): number {
@@ -263,7 +314,7 @@ export function stepProjectile(
   return { kind: 'fly', x: nx, y: ny, z: nz };
 }
 
-export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, at: Pos, players: readonly LivePose[], exclude: string | null): { id: string; damage: number }[] {
+export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, at: Pos, players: readonly LivePose[], exclude: string | null, occluders: readonly Box[] = []): { id: string; damage: number }[] {
   const out: { id: string; damage: number }[] = [];
   if (w.splashRadius <= 0) return out;
   for (const pl of players) {
@@ -271,7 +322,12 @@ export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, a
     const cy = pl.y + (pl.crouch ? 0.6 : 0.9);
     const dist = Math.hypot(pl.x - at.x, cy - at.y, pl.z - at.z);
     const dmg = splashDamage(w, dist);
-    if (dmg > 0) out.push({ id: pl.id, damage: dmg });
+    if (dmg <= 0) continue;
+    if (dist > 1e-3 && occluders.length > 0) {
+      const d = { x: (pl.x - at.x) / dist, y: (cy - at.y) / dist, z: (pl.z - at.z) / dist };
+      if (segmentBlocked(at, d, dist, occluders, OCCLUDER_SHRINK)) continue;
+    }
+    out.push({ id: pl.id, damage: dmg });
   }
   return out;
 }

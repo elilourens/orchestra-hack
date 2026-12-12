@@ -57,6 +57,38 @@ export function sandboxMode(env: ForgeEnv): SandboxMode {
   return probeSandbox();
 }
 
+export function unsandboxedAllowed(env: ForgeEnv): boolean {
+  return envStr(env, 'FORGE_BPY_ALLOW_UNSANDBOXED', '') === '1';
+}
+
+export function sandboxRefusal(env: ForgeEnv, mode: SandboxMode = sandboxMode(env)): string | null {
+  if (mode === 'unshare' || unsandboxedAllowed(env)) return null;
+  return 'no sandbox for model-written Blender scripts (unshare -rmn is unavailable); set FORGE_BPY_ALLOW_UNSANDBOXED=1 only on a disposable machine';
+}
+
+export interface BlenderLimits {
+  memMb: number;
+  cpuS: number;
+  fileMb: number;
+}
+
+let prlimitProbe: boolean | null = null;
+
+export function hasPrlimit(): boolean {
+  if (prlimitProbe === null) {
+    try {
+      prlimitProbe = spawnSync('prlimit', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+    } catch {
+      prlimitProbe = false;
+    }
+  }
+  return prlimitProbe;
+}
+
+export function limitArgs(l: BlenderLimits): string[] {
+  return [`--as=${l.memMb * 1024 * 1024}`, `--cpu=${l.cpuS}`, `--fsize=${l.fileMb * 1024 * 1024}`, '--core=0', '--'];
+}
+
 export class Semaphore {
   private active = 0;
   private readonly queue: (() => void)[] = [];
@@ -107,6 +139,7 @@ export interface BlenderRunOptions {
   signal: AbortSignal;
   sandbox: SandboxMode;
   threads: number;
+  limits?: BlenderLimits | null;
 }
 
 export function shq(s: string): string {
@@ -141,14 +174,15 @@ export function hiddenHomeEntries(keep: readonly string[], home = homedir()): { 
   return { dirs, files };
 }
 
-export function blenderCommand(o: Pick<BlenderRunOptions, 'bin' | 'script' | 'args' | 'cwd' | 'sandbox'>): { cmd: string; argv: string[]; env: Record<string, string> } {
+export function blenderCommand(o: Pick<BlenderRunOptions, 'bin' | 'script' | 'args' | 'cwd' | 'sandbox' | 'limits'>): { cmd: string; argv: string[]; env: Record<string, string> } {
   const blenderArgs = ['-b', '--factory-startup', '-noaudio', '--python-exit-code', '1', '--python', o.script, '--', ...o.args];
   const env: Record<string, string> = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: o.cwd, TMPDIR: o.cwd, LANG: 'C.UTF-8', PYTHONNOUSERSITE: '1' };
-  if (o.sandbox !== 'unshare') return { cmd: o.bin, argv: blenderArgs, env };
+  const wrap = (cmd: string, argv: string[]) => (o.limits ? { cmd: 'prlimit', argv: [...limitArgs(o.limits), cmd, ...argv], env } : { cmd, argv, env });
+  if (o.sandbox !== 'unshare') return wrap(o.bin, blenderArgs);
   const hide = hiddenHomeEntries([o.bin, o.script, o.cwd, BPY_DIR]);
   const mounts = [...hide.dirs.map(d => `mount -t tmpfs -o size=1m,mode=700 tmpfs ${shq(d)} 2>/dev/null`), ...hide.files.map(f => `mount --bind /dev/null ${shq(f)} 2>/dev/null`)];
   const script = [...mounts, 'exec "$0" "$@"'].join('; ');
-  return { cmd: 'unshare', argv: ['-rmn', '--', 'sh', '-c', script, o.bin, ...blenderArgs], env };
+  return wrap('unshare', ['-rmn', '--', 'sh', '-c', script, o.bin, ...blenderArgs]);
 }
 
 export function runBlender(o: BlenderRunOptions): Promise<BlenderRun> {

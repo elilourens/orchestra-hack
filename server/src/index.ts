@@ -57,6 +57,10 @@ import {
   splashTargets,
   stepProjectile,
   trackMove,
+  trackElevation,
+  sweepBlocked,
+  shotSeed,
+  MAX_ELEVATED_MS,
   newMoveWindow,
   validCharacterUrl,
   validGlbUrl,
@@ -64,7 +68,7 @@ import {
   type LivePose,
   type Target,
 } from './logic.ts';
-import { chooseTarget, decodePath, encodePath, jitterSpawn, navFor, pickZombieSpawn, stepZombie, type ZTarget } from './zombies.ts';
+import { SpatialHash, chooseTarget, decodeHistory, decodePath, encodePath, jitterSpawn, navFor, pickZombieSpawn, pushHistorySample, stepZombie, type ZTarget } from './zombies.ts';
 
 const player = table(
   { name: 'player', public: true },
@@ -85,6 +89,10 @@ const player = table(
     zombieKills: t.u32(),
     score: t.u32(),
     characterUrl: t.string(),
+    lastDamagedAt: t.u64(),
+    lastJoinAt: t.u64(),
+    connections: t.u32(),
+    lastSeen: t.u64(),
   },
 );
 
@@ -102,6 +110,7 @@ const pose = table(
     seq: t.u32(),
     correction: t.u32(),
     spawnSeq: t.u32(),
+    teleportSeq: t.u32(),
     atMicros: t.u64(),
   },
 );
@@ -127,6 +136,17 @@ const combat = table(
     reloadUntil: t.u64(),
     lastFireAt: t.u64(),
     shotsFired: t.u32(),
+    equipUntil: t.u64(),
+  },
+);
+
+const magazine = table(
+  { name: 'magazine' },
+  {
+    key: t.string().primaryKey(),
+    identity: t.identity().index('btree'),
+    ammo: t.u32(),
+    reloadUntil: t.u64(),
   },
 );
 
@@ -181,10 +201,7 @@ const zombieBrain = table(
     repathAt: t.u64(),
     lastAttackAt: t.u64(),
     damage: t.f32(),
-    px: t.f32(),
-    py: t.f32(),
-    pz: t.f32(),
-    pAt: t.u64(),
+    hist: t.string(),
   },
 );
 
@@ -239,6 +256,10 @@ const moveState = table(
     winDist: t.f32(),
     winMs: t.f32(),
     crouchMs: t.f32(),
+    elevatedMs: t.f32(),
+    budgetStart: t.u64(),
+    budgetCount: t.u32(),
+    lastHistAt: t.u64(),
   },
 );
 
@@ -319,6 +340,8 @@ const projectile = table(
     vy: t.f32(),
     vz: t.f32(),
     bornAt: t.u64(),
+    travelled: t.f32(),
+    statsJson: t.string(),
   },
 );
 
@@ -344,6 +367,7 @@ const spacetimedb = schema({
   pose,
   poseHistory,
   combat,
+  magazine,
   match,
   weapon,
   hitEvent,
@@ -372,6 +396,14 @@ type ZombieRow = NonNullable<ReturnType<Ctx['db']['zombie']['id']['find']>>;
 type WaveRow = NonNullable<ReturnType<Ctx['db']['wave']['matchId']['find']>>;
 
 const HIT_LOG_CAP = 500n;
+const HISTORY_SLOT_MS = 16;
+const HISTORY_CAP = 72;
+const JOIN_COOLDOWN_MS = 1000;
+const COMBAT_LOCK_MS = 3000;
+const EQUIP_MS = 350;
+const SPAWN_SAFE_RADIUS = 6;
+const POSE_BUDGET_PER_S = 90;
+const WEAPONS_GLOBAL_CAP = 1500;
 const WEAPONS_PER_OWNER = 50;
 const nowUs = (ctx: Ctx): bigint => ctx.timestamp.microsSinceUnixEpoch;
 const usToMs = (us: bigint): number => Number(us) / 1000;
@@ -442,7 +474,13 @@ function presetId(ctx: Ctx, cls: string): bigint {
 function ensureCombat(ctx: Ctx, identity: Identity, ammo: number): CombatRow {
   const c = ctx.db.combat.identity.find(identity);
   if (c) return c;
-  return ctx.db.combat.insert({ identity, ammo, reloadUntil: 0n, lastFireAt: 0n, shotsFired: 0 });
+  return ctx.db.combat.insert({ identity, ammo, reloadUntil: 0n, lastFireAt: 0n, shotsFired: 0, equipUntil: 0n });
+}
+
+function clearMagazines(ctx: Ctx, identity: Identity): void {
+  const keys: string[] = [];
+  for (const m of ctx.db.magazine.identity.filter(identity)) keys.push(m.key);
+  for (const k of keys) ctx.db.magazine.key.delete(k);
 }
 
 function refreshReload(ctx: Ctx, c: CombatRow, w: WeaponStats): CombatRow {
@@ -465,8 +503,21 @@ function pushHistory(ctx: Ctx, identity: Identity, x: number, y: number, z: numb
   const now = nowUs(ctx);
   const cutoff = now - msToUs(POSE_HISTORY_MS);
   const stale: bigint[] = [];
-  for (const h of ctx.db.poseHistory.identity.filter(identity)) if (h.at < cutoff) stale.push(h.id);
+  let latest: NonNullable<ReturnType<Ctx['db']['poseHistory']['id']['find']>> | null = null;
+  let count = 0;
+  for (const h of ctx.db.poseHistory.identity.filter(identity)) {
+    if (h.at < cutoff) {
+      stale.push(h.id);
+      continue;
+    }
+    count++;
+    if (!latest || h.at > latest.at) latest = h;
+  }
   for (const id of stale) ctx.db.poseHistory.id.delete(id);
+  if (latest && (now - latest.at < msToUs(HISTORY_SLOT_MS) || count >= HISTORY_CAP)) {
+    ctx.db.poseHistory.id.update({ ...latest, at: now, x, y, z, crouch });
+    return;
+  }
   ctx.db.poseHistory.insert({ id: 0n, identity, at: now, x, y, z, crouch });
 }
 
@@ -489,7 +540,7 @@ function matchMode(ctx: Ctx, matchId: number): string {
 
 function resetMoveState(ctx: Ctx, identity: Identity): void {
   const w = newMoveWindow();
-  const row = { identity, stamina: w.stamina, sinceDrainMs: w.sinceDrainMs, winDist: 0, winMs: 0, crouchMs: 0 };
+  const row = { identity, stamina: w.stamina, sinceDrainMs: w.sinceDrainMs, winDist: 0, winMs: 0, crouchMs: 0, elevatedMs: 0, budgetStart: 0n, budgetCount: 0, lastHistAt: 0n };
   if (ctx.db.moveState.identity.find(identity)) ctx.db.moveState.identity.update(row);
   else ctx.db.moveState.insert(row);
 }
@@ -508,6 +559,7 @@ function writePose(ctx: Ctx, identity: Identity, matchId: number, x: number, y: 
     seq: cur?.seq ?? 0,
     correction: (cur?.correction ?? 0) + (bumpCorrection ? 1 : 0),
     spawnSeq,
+    teleportSeq: cur?.teleportSeq ?? 0,
     atMicros: nowUs(ctx),
   };
   if (cur) ctx.db.pose.identity.update(row);
@@ -516,17 +568,17 @@ function writePose(ctx: Ctx, identity: Identity, matchId: number, x: number, y: 
   pushHistory(ctx, identity, x, y, z, false);
 }
 
-function spawnPlayer(ctx: Ctx, p: PlayerRow, map: ServerMap, matchId: number, hint: number): PlayerRow {
-  let spawn = map.spawns[hint];
-  if (hint < 0 || hint >= map.spawns.length || !spawn) {
-    const others: { x: number; z: number }[] = [];
-    for (const o of ctx.db.pose.matchId.filter(matchId)) {
-      if (o.identity.isEqual(p.identity)) continue;
-      const op = ctx.db.player.identity.find(o.identity);
-      if (op && op.alive) others.push({ x: o.x, z: o.z });
-    }
-    spawn = pickSpawn(map, others, p.deaths + p.kills + p.spawnSeq);
+function spawnPlayer(ctx: Ctx, p: PlayerRow, map: ServerMap, matchId: number, hint: number, fresh: boolean): PlayerRow {
+  const others: { x: number; z: number }[] = [];
+  for (const o of ctx.db.pose.matchId.filter(matchId)) {
+    if (o.identity.isEqual(p.identity)) continue;
+    const op = ctx.db.player.identity.find(o.identity);
+    if (op && op.alive) others.push({ x: o.x, z: o.z });
   }
+  for (const zr of ctx.db.zombie.matchId.filter(matchId)) if (zr.state !== ZOMBIE_STATE_DEAD) others.push({ x: zr.x, z: zr.z });
+  let spawn = hint >= 0 && hint < map.spawns.length ? map.spawns[hint] : undefined;
+  if (spawn && others.some(o => Math.hypot(o.x - spawn!.pos[0], o.z - spawn!.pos[2]) < SPAWN_SAFE_RADIUS)) spawn = undefined;
+  if (!spawn) spawn = pickSpawn(map, others, p.deaths + p.kills + p.spawnSeq);
   let weaponId = p.weaponId;
   if (weaponId === 0n || !ctx.db.weapon.id.find(weaponId)) weaponId = presetId(ctx, 'pistol');
   const w = weaponStats(ctx.db.weapon.id.find(weaponId));
@@ -534,16 +586,19 @@ function spawnPlayer(ctx: Ctx, p: PlayerRow, map: ServerMap, matchId: number, hi
     ...p,
     matchId,
     mapId: map.id,
-    hp: MAX_HP,
+    hp: fresh || p.hp <= 0 ? MAX_HP : p.hp,
     alive: true,
     weaponId,
     spawnSeq: p.spawnSeq + 1,
   };
   ctx.db.player.identity.update(next);
   const c = ensureCombat(ctx, p.identity, w.magSize);
-  ctx.db.combat.identity.update({ ...c, ammo: w.magSize, reloadUntil: 0n });
+  if (fresh) {
+    ctx.db.combat.identity.update({ ...c, ammo: w.magSize, reloadUntil: 0n, equipUntil: 0n });
+    clearMagazines(ctx, p.identity);
+  }
   writePose(ctx, p.identity, matchId, spawn.pos[0], spawn.pos[1], spawn.pos[2], spawn.yaw, next.spawnSeq, true);
-  resetMoveState(ctx, p.identity);
+  if (fresh || !ctx.db.moveState.identity.find(p.identity)) resetMoveState(ctx, p.identity);
   const timer = ctx.db.respawnTimer.target.find(p.identity);
   if (timer) ctx.db.respawnTimer.scheduledId.delete(timer.scheduledId);
   return next;
@@ -582,7 +637,7 @@ function dealDamage(
   if (!v || !v.alive || v.matchId !== matchId || damage <= 0) return;
   const r = applyDamage(v.hp, damage);
   const selfHit = attacker.isEqual(victimId);
-  let next: PlayerRow = { ...v, hp: r.hp };
+  let next: PlayerRow = { ...v, hp: r.hp, lastDamagedAt: nowUs(ctx) };
   if (r.killed) {
     next = { ...next, alive: false, hp: 0, deaths: v.deaths + 1, lastKiller: selfHit ? '' : attacker.toHexString(), respawnAt: scheduleRespawn(ctx, victimId) };
   }
@@ -655,7 +710,7 @@ export const on_connect = spacetimedb.clientConnected(ctx => {
   seedPresets(ctx);
   const existing = ctx.db.player.identity.find(ctx.sender);
   if (existing) {
-    ctx.db.player.identity.update({ ...existing, online: true });
+    ctx.db.player.identity.update({ ...existing, online: true, connections: existing.connections + 1, lastSeen: nowUs(ctx) });
     return;
   }
   ctx.db.player.insert({
@@ -675,15 +730,24 @@ export const on_connect = spacetimedb.clientConnected(ctx => {
     zombieKills: 0,
     score: 0,
     characterUrl: '',
+    lastDamagedAt: 0n,
+    lastJoinAt: 0n,
+    connections: 1,
+    lastSeen: nowUs(ctx),
   });
+  pruneOffline(ctx);
 });
 
 export const on_disconnect = spacetimedb.clientDisconnected(ctx => {
   const p = ctx.db.player.identity.find(ctx.sender);
   if (!p) return;
+  const connections = Math.max(0, p.connections - 1);
+  if (connections > 0) {
+    ctx.db.player.identity.update({ ...p, connections, lastSeen: nowUs(ctx) });
+    return;
+  }
   const left = leaveMatch(ctx, p);
-  ctx.db.player.identity.update({ ...left, online: false });
-  if (ctx.db.combat.identity.find(ctx.sender)) ctx.db.combat.identity.delete(ctx.sender);
+  ctx.db.player.identity.update({ ...left, online: false, connections: 0, lastSeen: nowUs(ctx) });
   if (ctx.db.moveState.identity.find(ctx.sender)) ctx.db.moveState.identity.delete(ctx.sender);
 });
 
@@ -697,14 +761,20 @@ function joinMatch(ctx: Ctx, mapId: string, mode: string, spawnHint: number): vo
   if (!map) throw new SenderError(`unknown map ${mapId}`);
   if (!isGameMode(mode)) throw new SenderError(`unknown mode ${mode}`);
   let p = requirePlayer(ctx);
+  const now = nowUs(ctx);
   const prevMode = p.matchId !== 0 ? matchMode(ctx, p.matchId) : '';
-  const sameMatch = p.matchId !== 0 && p.mapId === map.id && prevMode === mode;
-  if (sameMatch && !p.alive) throw new SenderError('wait for respawn');
-  const keepHp = sameMatch ? p.hp : MAX_HP;
+  if (p.matchId !== 0 && p.mapId === map.id && prevMode === mode) {
+    if (!p.alive) throw new SenderError('wait for respawn');
+    return;
+  }
+  if (!p.alive && p.matchId !== 0) throw new SenderError('wait for respawn');
+  if (now < p.respawnAt.microsSinceUnixEpoch) throw new SenderError('wait for respawn');
+  if (p.lastDamagedAt > 0n && now - p.lastDamagedAt < msToUs(COMBAT_LOCK_MS)) throw new SenderError('in combat');
+  if (p.lastJoinAt > 0n && now - p.lastJoinAt < msToUs(JOIN_COOLDOWN_MS)) throw new SenderError('joining too fast');
   if (p.matchId !== 0) p = leaveMatch(ctx, p);
   const matchId = ensureMatch(ctx, map.id, mode);
-  const spawned = spawnPlayer(ctx, p, map, matchId, spawnHint);
-  if (keepHp < MAX_HP) ctx.db.player.identity.update({ ...spawned, hp: keepHp });
+  const spawned = spawnPlayer(ctx, { ...p, lastJoinAt: now }, map, matchId, spawnHint, p.spawnSeq === 0 || p.hp <= 0);
+  ctx.db.player.identity.update({ ...spawned, lastJoinAt: now });
   if (modeHasZombies(mode) && navFor(map)) {
     ensureWave(ctx, matchId);
     ensureZombieTimer(ctx);
@@ -717,6 +787,18 @@ export const join_match = spacetimedb.reducer({ mapId: t.string(), spawnHint: t.
 
 export const join_match_mode = spacetimedb.reducer({ mapId: t.string(), mode: t.string(), spawnHint: t.i32() }, (ctx, { mapId, mode, spawnHint }) => {
   joinMatch(ctx, mapId, mode, spawnHint);
+});
+
+export const redeploy = spacetimedb.reducer({ spawnHint: t.i32() }, (ctx, { spawnHint }) => {
+  const p = requirePlayer(ctx);
+  const map = mapFor(p.mapId);
+  if (p.matchId === 0 || !map) throw new SenderError('not in a match');
+  if (!p.alive) throw new SenderError('wait for respawn');
+  const now = nowUs(ctx);
+  if (p.lastDamagedAt > 0n && now - p.lastDamagedAt < msToUs(COMBAT_LOCK_MS)) throw new SenderError('in combat');
+  if (p.lastJoinAt > 0n && now - p.lastJoinAt < msToUs(JOIN_COOLDOWN_MS)) throw new SenderError('redeploying too fast');
+  const spawned = spawnPlayer(ctx, p, map, p.matchId, spawnHint, false);
+  ctx.db.player.identity.update({ ...spawned, lastJoinAt: now });
 });
 
 export const leave_match = spacetimedb.reducer(ctx => {
@@ -734,31 +816,56 @@ export const update_pose = spacetimedb.reducer(
     const cur = ctx.db.pose.identity.find(ctx.sender);
     if (!map || !cur) return;
     if (a.seq <= cur.seq && cur.seq - a.seq < 0x7fffffff) return;
-    const dtMs = usToMs(nowUs(ctx) - cur.atMicros);
+    const now = nowUs(ctx);
+    let ms = ctx.db.moveState.identity.find(ctx.sender);
+    if (!ms) {
+      resetMoveState(ctx, ctx.sender);
+      ms = ctx.db.moveState.identity.find(ctx.sender)!;
+    }
+    if (now - ms.budgetStart >= 1_000_000n) ms = { ...ms, budgetStart: now, budgetCount: 0 };
+    if (ms.budgetCount >= POSE_BUDGET_PER_S) {
+      ctx.db.moveState.identity.update(ms);
+      return;
+    }
+    ms = { ...ms, budgetCount: ms.budgetCount + 1 };
+    const dtMs = usToMs(now - cur.atMicros);
+    const reject = (state: typeof ms) => {
+      ctx.db.moveState.identity.update(state);
+      ctx.db.pose.identity.update({ ...cur, seq: a.seq, correction: cur.correction + 1, atMicros: now });
+    };
     const verdict = checkMove(map, cur, a, dtMs);
     if (verdict === 'out_of_bounds') {
+      ctx.db.moveState.identity.update(ms);
       selfKill(ctx, p);
       ctx.db.pose.identity.update({ ...cur, seq: a.seq, correction: cur.correction + 1 });
       return;
     }
     if (verdict === 'too_fast' || verdict === 'bad') {
-      ctx.db.pose.identity.update({ ...cur, seq: a.seq, correction: cur.correction + 1, atMicros: nowUs(ctx) });
+      reject(ms);
       return;
     }
     const crouch = (a.flags & POSE_FLAG_CROUCH) !== 0;
-    if (verdict === 'ok') {
-      const ms = ctx.db.moveState.identity.find(ctx.sender);
-      if (ms) {
-        const w = { stamina: ms.stamina, sinceDrainMs: ms.sinceDrainMs, winDist: ms.winDist, winMs: ms.winMs, crouchMs: ms.crouchMs };
-        const r = trackMove(w, Math.hypot(a.x - cur.x, a.z - cur.z), dtMs, crouch, (a.flags & POSE_FLAG_GROUNDED) !== 0);
-        ctx.db.moveState.identity.update({ identity: ms.identity, ...w });
-        if (r.verdict === 'too_fast') {
-          ctx.db.pose.identity.update({ ...cur, seq: a.seq, correction: cur.correction + 1, atMicros: nowUs(ctx) });
-          return;
-        }
-      }
+    if (verdict === 'teleport') {
+      ctx.db.moveState.identity.update({ ...ms, winDist: 0, winMs: 0, elevatedMs: 0 });
+      ctx.db.pose.identity.update({ ...cur, x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, flags: a.flags, seq: a.seq, teleportSeq: cur.teleportSeq + 1, atMicros: now });
+      clearHistory(ctx, ctx.sender);
+      pushHistory(ctx, ctx.sender, a.x, a.y, a.z, crouch);
+      return;
     }
-    ctx.db.pose.identity.update({ ...cur, x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, flags: a.flags, seq: a.seq, atMicros: nowUs(ctx) });
+    if (sweepBlocked(map, cur, a)) {
+      reject(ms);
+      return;
+    }
+    const w = { stamina: ms.stamina, sinceDrainMs: ms.sinceDrainMs, winDist: ms.winDist, winMs: ms.winMs, crouchMs: ms.crouchMs };
+    const r = trackMove(w, Math.hypot(a.x - cur.x, a.z - cur.z), dtMs, crouch, (a.flags & POSE_FLAG_GROUNDED) !== 0);
+    const elevatedMs = trackElevation(navFor(map), a, ms.elevatedMs, dtMs);
+    const nextMs = { ...ms, ...w, elevatedMs };
+    if (r.verdict === 'too_fast' || elevatedMs > MAX_ELEVATED_MS) {
+      reject({ ...nextMs, elevatedMs: 0 });
+      return;
+    }
+    ctx.db.moveState.identity.update(nextMs);
+    ctx.db.pose.identity.update({ ...cur, x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, flags: a.flags, seq: a.seq, atMicros: now });
     pushHistory(ctx, ctx.sender, a.x, a.y, a.z, crouch);
   },
 );
@@ -774,18 +881,21 @@ export const fire = spacetimedb.reducer(
     let c = ensureCombat(ctx, ctx.sender, w.magSize);
     c = refreshReload(ctx, c, w);
     const now = nowUs(ctx);
-    const origin = { x: a.ox, y: a.oy, z: a.oz };
+    const claimed = { x: a.ox, y: a.oy, z: a.oz };
     const dir: V3 = { x: a.dx, y: a.dy, z: a.dz };
     const crouch = cur ? (cur.flags & POSE_FLAG_CROUCH) !== 0 : false;
-    const eye = cur ? eyeOf(cur, crouch) : origin;
+    const eye = cur ? eyeOf(cur, crouch) : claimed;
+    if (c.equipUntil > now) throw new SenderError('fire rejected: equipping');
     const verdict = validateFire(
       { alive: p.alive, inMatch: p.matchId !== 0 && !!map && !!cur, ammo: c.ammo, reloading: c.reloadUntil > 0n, lastFireMs: usToMs(c.lastFireAt), nowMs: usToMs(now) },
       w,
-      origin,
+      claimed,
       eye,
       dir,
     );
     if (verdict !== 'ok' || !map || !cur) throw new SenderError(`fire rejected: ${verdict}`);
+    const origin = { x: eye.x, y: eye.y, z: eye.z };
+    const seed = shotSeed(ctx.sender.toHexString(), c.shotsFired);
     const ammo = c.ammo - 1;
     ctx.db.combat.identity.update({
       ...c,
@@ -797,7 +907,7 @@ export const fire = spacetimedb.reducer(
     if (w.fireMode === 'projectile') {
       const pd: V3 = { x: 0, y: 0, z: 0 };
       for (let i = 0; i < w.pellets; i++) {
-        if (w.spreadDeg > 0) spreadDirection(dir, w.spreadDeg, a.seq, i, pd);
+        if (w.spreadDeg > 0) spreadDirection(dir, w.spreadDeg, seed, i, pd);
         else {
           pd.x = dir.x;
           pd.y = dir.y;
@@ -815,6 +925,8 @@ export const fire = spacetimedb.reducer(
           vy: pd.y * w.projectileSpeed,
           vz: pd.z * w.projectileSpeed,
           bornAt: now,
+          travelled: 0,
+          statsJson: JSON.stringify(w),
         });
       }
       ensureProjectileTimer(ctx);
@@ -832,7 +944,7 @@ export const fire = spacetimedb.reducer(
       }
     }
     if (modeHasZombies(mode)) targets.push(...zombieTargets(ctx, p.matchId));
-    const hits = resolveHitscan(w, origin, dir, a.maxDist, a.seq, targets, rewindTime(usToMs(now), a.viewDelayMs), map.occluders);
+    const hits = resolveHitscan(w, origin, dir, a.maxDist, seed, targets, rewindTime(usToMs(now), a.viewDelayMs), map.occluders);
     let shotDist = Math.min(w.range, a.maxDist > 0 ? a.maxDist : w.range);
     for (const h of hits) {
       shotDist = Math.min(shotDist, h.dist);
@@ -880,6 +992,7 @@ export const register_weapon = spacetimedb.reducer(
       const victim = mine.find(w => w.id !== equipped);
       if (victim) ctx.db.weapon.id.delete(victim.id);
     }
+    pruneWeapons(ctx);
     ctx.db.weapon.insert({
       id: 0n,
       owner: ctx.sender,
@@ -895,13 +1008,29 @@ export const register_weapon = spacetimedb.reducer(
 
 export const equip_weapon = spacetimedb.reducer({ weaponId: t.u64() }, (ctx, { weaponId }) => {
   const p = requirePlayer(ctx);
+  if (p.weaponId === weaponId) return;
   const row = ctx.db.weapon.id.find(weaponId);
   if (!row) throw new SenderError('no such weapon');
   if (!row.isPreset && !row.owner.isEqual(ctx.sender)) throw new SenderError('not your weapon');
+  const now = nowUs(ctx);
+  const oldStats = weaponStats(ctx.db.weapon.id.find(p.weaponId));
   const w = weaponStats(row);
+  let c = ensureCombat(ctx, ctx.sender, w.magSize);
+  c = refreshReload(ctx, c, oldStats);
+  const hex = ctx.sender.toHexString();
+  const oldKey = `${hex}:${p.weaponId}`;
+  const saved = { key: oldKey, identity: ctx.sender, ammo: c.ammo, reloadUntil: c.reloadUntil };
+  if (ctx.db.magazine.key.find(oldKey)) ctx.db.magazine.key.update(saved);
+  else ctx.db.magazine.insert(saved);
+  const mag = ctx.db.magazine.key.find(`${hex}:${weaponId}`);
+  let ammo = mag ? Math.min(mag.ammo, w.magSize) : w.magSize;
+  let reloadUntil = mag ? mag.reloadUntil : 0n;
+  if (reloadUntil > 0n && reloadUntil <= now) {
+    ammo = w.magSize;
+    reloadUntil = 0n;
+  }
   ctx.db.player.identity.update({ ...p, weaponId });
-  const c = ensureCombat(ctx, ctx.sender, w.magSize);
-  ctx.db.combat.identity.update({ ...c, ammo: w.magSize, reloadUntil: 0n });
+  ctx.db.combat.identity.update({ ...c, ammo, reloadUntil, equipUntil: now + msToUs(EQUIP_MS) });
 });
 
 export const respawn_tick = spacetimedb.reducer({ onSchedule: respawnTimer }, { timer: respawnTimer.rowType }, (ctx, { timer }) => {
@@ -912,7 +1041,7 @@ export const respawn_tick = spacetimedb.reducer({ onSchedule: respawnTimer }, { 
   if (!p || p.alive || p.matchId === 0 || !p.online) return;
   const map = mapFor(p.mapId);
   if (!map) return;
-  spawnPlayer(ctx, p, map, p.matchId, -1);
+  spawnPlayer(ctx, p, map, p.matchId, -1, true);
 });
 
 export const projectile_tick = spacetimedb.reducer({ onSchedule: projectileTimer }, { timer: projectileTimer.rowType }, (ctx, { timer }) => {
@@ -928,7 +1057,8 @@ export const projectile_tick = spacetimedb.reducer({ onSchedule: projectileTimer
   for (const pr of rows) {
     const m = ctx.db.match.id.find(pr.matchId);
     const map = m ? mapFor(m.mapId) : undefined;
-    if (!map || usToMs(now - pr.bornAt) > PROJECTILE_TTL_MS) {
+    const w = projectileStats(pr.statsJson);
+    if (!map || usToMs(now - pr.bornAt) > PROJECTILE_TTL_MS || pr.travelled >= w.range) {
       ctx.db.projectile.id.delete(pr.id);
       continue;
     }
@@ -941,14 +1071,14 @@ export const projectile_tick = spacetimedb.reducer({ onSchedule: projectileTimer
     }
     const ownerHex = pr.owner.toHexString();
     const step = stepProjectile(pr, dt, ownerHex, players, map);
+    const stepLen = Math.hypot(step.x - pr.x, step.y - pr.y, step.z - pr.z);
     if (step.kind === 'fly') {
-      ctx.db.projectile.id.update({ ...pr, x: step.x, y: step.y, z: step.z });
+      ctx.db.projectile.id.update({ ...pr, x: step.x, y: step.y, z: step.z, travelled: pr.travelled + stepLen });
       continue;
     }
     ctx.db.projectile.id.delete(pr.id);
-    const w = weaponStats(ctx.db.weapon.id.find(pr.weaponId));
     const at = { x: step.x, y: step.y, z: step.z };
-    const travelled = Math.hypot(at.x - pr.x, at.y - pr.y, at.z - pr.z) + usToMs(now - pr.bornAt) * 0.001 * w.projectileSpeed;
+    const travelled = pr.travelled + stepLen;
     if (step.victim) {
       const zone = step.zone || HIT_ZONE_BODY;
       if (step.victim.startsWith('z:')) damageZombie(ctx, pr.owner, BigInt(step.victim.slice(2)), pr.weaponId, hitDamage(w, travelled, zone), zone, at, pr.matchId);
@@ -957,7 +1087,7 @@ export const projectile_tick = spacetimedb.reducer({ onSchedule: projectileTimer
         if (vid) dealDamage(ctx, pr.owner, vid, pr.weaponId, hitDamage(w, travelled, zone), zone, at, pr.matchId);
       }
     }
-    for (const s of splashTargets(w, at, players, step.victim)) {
+    for (const s of splashTargets(w, at, players, step.victim, map.occluders)) {
       if (s.id.startsWith('z:')) {
         damageZombie(ctx, pr.owner, BigInt(s.id.slice(2)), pr.weaponId, s.damage, HIT_ZONE_BODY, at, pr.matchId);
         continue;
@@ -976,9 +1106,8 @@ function zombieTargets(ctx: Ctx, matchId: number): Target[] {
   for (const zr of ctx.db.zombie.matchId.filter(matchId)) {
     if (zr.state === ZOMBIE_STATE_DEAD) continue;
     const b = ctx.db.zombieBrain.id.find(zr.id);
-    const nowMs = usToMs(zr.atMicros);
-    const history = b && b.pAt > 0n && b.pAt < zr.atMicros ? [{ t: usToMs(b.pAt), x: b.px, y: b.py, z: b.pz, crouch: false }] : [];
-    history.push({ t: nowMs, x: zr.x, y: zr.y, z: zr.z, crouch: false });
+    const history = b ? decodeHistory(b.hist) : [];
+    if (history.length === 0 || history[history.length - 1]!.t < usToMs(zr.atMicros)) history.push({ t: usToMs(zr.atMicros), x: zr.x, y: zr.y, z: zr.z, crouch: false });
     out.push({ id: `z:${zr.id}`, history });
   }
   return out;
@@ -1041,7 +1170,7 @@ function zombieAttack(ctx: Ctx, zr: ZombieRow, victimHex: string, damage: number
   const v = ctx.db.player.identity.find(victim);
   if (!v || !v.alive || v.matchId !== zr.matchId) return;
   const r = applyDamage(v.hp, damage);
-  let next: PlayerRow = { ...v, hp: r.hp };
+  let next: PlayerRow = { ...v, hp: r.hp, lastDamagedAt: nowUs(ctx) };
   if (r.killed) next = { ...next, alive: false, hp: 0, deaths: v.deaths + 1, lastKiller: 'zombie', respawnAt: scheduleRespawn(ctx, victim) };
   ctx.db.player.identity.update(next);
   const ps = ctx.db.pose.identity.find(victim);
@@ -1061,7 +1190,7 @@ function spawnZombie(ctx: Ctx, m: MatchRow, map: ServerMap, w: WaveRow, players:
   const speed = Math.round(w.speed * (0.85 + hash01(salt + 3) * 0.3) * 100) / 100;
   const kind = Math.floor(hash01(salt + 5) * 4);
   const row = ctx.db.zombie.insert({ id: 0n, matchId: m.id, x: at.x, y: at.y, z: at.z, yaw: hash01(salt + 9) * Math.PI * 2 - Math.PI, hp: w.hp, maxHp: w.hp, speed, state: ZOMBIE_STATE_WALK, kind, atMicros: now });
-  ctx.db.zombieBrain.insert({ id: row.id, node: at.node, path: '', pathIdx: 0, target: '', repathAt: 0n, lastAttackAt: 0n, damage: w.damage, px: at.x, py: at.y, pz: at.z, pAt: now });
+  ctx.db.zombieBrain.insert({ id: row.id, node: at.node, path: '', pathIdx: 0, target: '', repathAt: 0n, lastAttackAt: 0n, damage: w.damage, hist: pushHistorySample('', usToMs(now), at.x, at.y, at.z) });
   return true;
 }
 
@@ -1125,7 +1254,10 @@ function tickMatchZombies(ctx: Ctx, m: MatchRow, map: ServerMap): void {
   }
   if (!g) return;
   const dt = ZOMBIE_TICK_MS / 1000;
-  const others = bodies.map(b => ({ x: b.x, z: b.z }));
+  const grid = new SpatialHash(1);
+  for (let i = 0; i < bodies.length; i++) grid.insert(i, bodies[i]!.x, bodies[i]!.z);
+  const positions = bodies.map(b => ({ x: b.x, z: b.z }));
+  const near: { x: number; z: number }[] = [];
   for (let i = 0; i < bodies.length; i++) {
     const zr = bodies[i]!;
     const br = ctx.db.zombieBrain.id.find(zr.id);
@@ -1133,26 +1265,22 @@ function tickMatchZombies(ctx: Ctx, m: MatchRow, map: ServerMap): void {
     const body = { x: zr.x, y: zr.y, z: zr.z, yaw: zr.yaw, speed: zr.speed };
     const brain = { node: br.node, path: decodePath(br.path), pathIdx: br.pathIdx, target: br.target, repathAt: usToMs(br.repathAt), lastAttackAt: usToMs(br.lastAttackAt) };
     const target = chooseTarget(body, br.target, players);
-    const near = others.filter((o, j) => j !== i && Math.abs(o.x - zr.x) < 1 && Math.abs(o.z - zr.z) < 1);
-    const res = stepZombie(g, body, brain, target, near, nowMs, dt, Number(zr.id % 100000n));
-    others[i] = { x: body.x, z: body.z };
-    const state = res.attacking ? ZOMBIE_STATE_ATTACK : ZOMBIE_STATE_WALK;
-    if (res.moved || state !== zr.state || body.yaw !== zr.yaw) {
-      ctx.db.zombie.id.update({ ...zr, x: body.x, y: body.y, z: body.z, yaw: body.yaw, state, atMicros: now });
-    }
-    ctx.db.zombieBrain.id.update({
-      ...br,
-      node: brain.node,
-      path: res.repathed ? encodePath(brain.path) : br.path,
-      pathIdx: brain.pathIdx,
-      target: brain.target,
-      repathAt: msToUs(brain.repathAt),
-      lastAttackAt: msToUs(brain.lastAttackAt),
-      px: zr.x,
-      py: zr.y,
-      pz: zr.z,
-      pAt: zr.atMicros,
+    near.length = 0;
+    grid.query(zr.x, zr.z, j => {
+      if (j !== i) near.push(positions[j]!);
     });
+    const res = stepZombie(g, body, brain, target, near, nowMs, dt, Number(zr.id % 100000n));
+    positions[i] = { x: body.x, z: body.z };
+    const state = res.attacking ? ZOMBIE_STATE_ATTACK : ZOMBIE_STATE_WALK;
+    const moved = res.moved || state !== zr.state || body.yaw !== zr.yaw;
+    if (moved) ctx.db.zombie.id.update({ ...zr, x: body.x, y: body.y, z: body.z, yaw: body.yaw, state, atMicros: now });
+    const path = res.repathed ? encodePath(brain.path) : br.path;
+    const hist = res.moved ? pushHistorySample(br.hist, nowMs, body.x, body.y, body.z) : br.hist;
+    const repathAt = msToUs(brain.repathAt);
+    const lastAttackAt = msToUs(brain.lastAttackAt);
+    if (brain.node !== br.node || path !== br.path || brain.pathIdx !== br.pathIdx || brain.target !== br.target || repathAt !== br.repathAt || lastAttackAt !== br.lastAttackAt || hist !== br.hist) {
+      ctx.db.zombieBrain.id.update({ ...br, node: brain.node, path, pathIdx: brain.pathIdx, target: brain.target, repathAt, lastAttackAt, hist });
+    }
     if (res.attack && target) zombieAttack(ctx, zr, target.id, br.damage);
   }
 }
@@ -1216,3 +1344,38 @@ export const equip_character = spacetimedb.reducer({ characterId: t.u64() }, (ct
   if (!c) throw new SenderError('no such character');
   ctx.db.player.identity.update({ ...p, characterUrl: c.glbUrl });
 });
+
+function projectileStats(json: string): WeaponStats {
+  try {
+    return clampWeapon(JSON.parse(json));
+  } catch {
+    return presetWeapon('pistol');
+  }
+}
+
+function pruneWeapons(ctx: Ctx): void {
+  if (ctx.db.weapon.count() < BigInt(WEAPONS_GLOBAL_CAP)) return;
+  const equipped = new Set<bigint>();
+  for (const pl of ctx.db.player.iter()) equipped.add(pl.weaponId);
+  const victims: WeaponRow[] = [];
+  for (const w of ctx.db.weapon.iter()) if (!w.isPreset && !equipped.has(w.id)) victims.push(w);
+  victims.sort((x, y) => (x.id < y.id ? -1 : 1));
+  const drop = Math.max(1, Math.floor(WEAPONS_GLOBAL_CAP / 20));
+  for (const w of victims.slice(0, drop)) ctx.db.weapon.id.delete(w.id);
+}
+
+const OFFLINE_TTL_US = 7n * 24n * 3600n * 1_000_000n;
+
+function pruneOffline(ctx: Ctx): void {
+  const now = nowUs(ctx);
+  const stale: Identity[] = [];
+  for (const pl of ctx.db.player.iter()) if (!pl.online && pl.lastSeen > 0n && now - pl.lastSeen > OFFLINE_TTL_US) stale.push(pl.identity);
+  for (const id of stale.slice(0, 50)) {
+    ctx.db.player.identity.delete(id);
+    if (ctx.db.combat.identity.find(id)) ctx.db.combat.identity.delete(id);
+    clearMagazines(ctx, id);
+    const mine: bigint[] = [];
+    for (const w of ctx.db.weapon.owner.filter(id)) if (!w.isPreset) mine.push(w.id);
+    for (const w of mine) ctx.db.weapon.id.delete(w);
+  }
+}

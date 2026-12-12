@@ -104,6 +104,29 @@ export class Hud {
     this.weapon.textContent = name;
   }
 
+  private disconnectEl: HTMLDivElement | null = null;
+
+  setDisconnected(v: boolean): void {
+    if (!v) {
+      this.disconnectEl?.remove();
+      this.disconnectEl = null;
+      return;
+    }
+    if (this.disconnectEl) return;
+    const box = el('div', 'death', this.root);
+    box.style.display = 'flex';
+    box.setAttribute('role', 'alert');
+    el('div', 'death-title', box, 'CONNECTION LOST');
+    el('div', 'death-sub', box, 'The game server closed the connection.');
+    const btn = el('button', 'disconnect-retry', box, 'Reconnect');
+    btn.addEventListener('click', () => location.reload());
+    this.disconnectEl = box;
+  }
+
+  get disconnected(): boolean {
+    return this.disconnectEl !== null;
+  }
+
   setStamina(frac: number, exhausted: boolean): void {
     const v = Math.round(Math.max(0, Math.min(1, frac)) * 100);
     const key = v + (exhausted ? 1000 : 0);

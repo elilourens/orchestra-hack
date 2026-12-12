@@ -342,9 +342,14 @@ async function runForge(port, forgePort, players, health) {
 
   const sb = await state(B);
   await until('B alive for forge test', async () => (await playerRow(port, sb.id)).alive === true, 15000, 250);
-  const mapId = sa.mapId;
-  await pw(B.page, '(pw, a) => pw.join(a, 1)', mapId);
-  await pw(A.page, '(pw, a) => pw.join(a, 0)', mapId);
+  for (const [P, hint] of [[B, 1], [A, 0]]) {
+    const r = await until(`${P.name} redeploys to spawn ${hint}`, async () => {
+      const x = await pw(P.page, '(pw, a) => pw.redeploy(a)', hint);
+      if (!x.ok) await sleep(500);
+      return x.ok ? x : null;
+    }, 20000, 100);
+    assert(r.ok, `redeploy ${hint}`);
+  }
   await until('players see each other after redeploy', async () => {
     const s = await state(A);
     const b = s.players.find(p => p.id === sb.id);

@@ -5,6 +5,7 @@ import FireReducer from "./fire_reducer";
 import JoinMatchReducer from "./join_match_reducer";
 import JoinMatchModeReducer from "./join_match_mode_reducer";
 import LeaveMatchReducer from "./leave_match_reducer";
+import RedeployReducer from "./redeploy_reducer";
 import RegisterCharacterReducer from "./register_character_reducer";
 import RegisterWeaponReducer from "./register_weapon_reducer";
 import ReloadReducer from "./reload_reducer";
@@ -146,7 +147,7 @@ const tablesSchema = __schema({
         event: true,
     }, ZombieHitRow),
 });
-const reducersSchema = __reducers(__reducerSchema("equip_character", EquipCharacterReducer), __reducerSchema("equip_weapon", EquipWeaponReducer), __reducerSchema("fire", FireReducer), __reducerSchema("join_match", JoinMatchReducer), __reducerSchema("join_match_mode", JoinMatchModeReducer), __reducerSchema("leave_match", LeaveMatchReducer), __reducerSchema("register_character", RegisterCharacterReducer), __reducerSchema("register_weapon", RegisterWeaponReducer), __reducerSchema("reload", ReloadReducer), __reducerSchema("set_character", SetCharacterReducer), __reducerSchema("set_name", SetNameReducer), __reducerSchema("update_pose", UpdatePoseReducer));
+const reducersSchema = __reducers(__reducerSchema("equip_character", EquipCharacterReducer), __reducerSchema("equip_weapon", EquipWeaponReducer), __reducerSchema("fire", FireReducer), __reducerSchema("join_match", JoinMatchReducer), __reducerSchema("join_match_mode", JoinMatchModeReducer), __reducerSchema("leave_match", LeaveMatchReducer), __reducerSchema("redeploy", RedeployReducer), __reducerSchema("register_character", RegisterCharacterReducer), __reducerSchema("register_weapon", RegisterWeaponReducer), __reducerSchema("reload", ReloadReducer), __reducerSchema("set_character", SetCharacterReducer), __reducerSchema("set_name", SetNameReducer), __reducerSchema("update_pose", UpdatePoseReducer));
 const proceduresSchema = __procedures();
 const REMOTE_MODULE = {
     versionInfo: {

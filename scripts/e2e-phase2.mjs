@@ -172,8 +172,21 @@ async function phaseMove(players) {
   const seen0 = await Promise.all(players.map(state));
   const keys = ['KeyS', 'KeyA', 'KeyD'];
   const dists = await Promise.all(players.map((p, i) => walk(p, keys[i % keys.length], 0.9)));
-  await sleep(1000);
-  const seen1 = await Promise.all(players.map(state));
+  const moved = ss =>
+    ss.every((s, i) =>
+      ids.every((id, j) => {
+        if (i === j) return true;
+        const a = seen0[i].players.find(p => p.id === id).pos;
+        const b = s.players.find(p => p.id === id)?.pos;
+        return b && Math.hypot(b.x - a.x, b.z - a.z) > 0.4;
+      }),
+    );
+  let seen1 = await Promise.all(players.map(state));
+  const settle = Date.now();
+  while (!moved(seen1) && Date.now() - settle < 10000) {
+    await sleep(300);
+    seen1 = await Promise.all(players.map(state));
+  }
   const matrix = {};
   for (const [i, s] of seen1.entries()) {
     for (const [j, id] of ids.entries()) {
@@ -182,6 +195,11 @@ async function phaseMove(players) {
       const b = s.players.find(p => p.id === id).pos;
       const d = Math.hypot(b.x - a.x, b.z - a.z);
       matrix[`${players[j].name}@${players[i].name}`] = +d.toFixed(2);
+      if (d <= 0.4) {
+        const srv = await poseRow(id);
+        const diag = await pw(players[i].page, 'pw => pw.netDebug()').catch(e => String(e));
+        log(`diagnostics: ${players[j].name} server ${JSON.stringify(srv && [srv.x, srv.z, srv.seq])} seen before ${JSON.stringify(a)} after ${JSON.stringify(b)} viewer net ${JSON.stringify(diag)}`);
+      }
       assert(d > 0.4, `${players[i].name} sees ${players[j].name} move (${d.toFixed(2)} m)`);
     }
   }
@@ -309,7 +327,7 @@ async function killPlayer(A, B, ids) {
     if (!sa.alive || !sb.alive) return num((await playerRow(ids[0])).kills) > k0;
     if (Date.now() - lastJoin > 15000) {
       lastJoin = Date.now();
-      await Promise.all([pw(A.page, '(pw, a) => pw.join(a.map, 0, a.mode)', { map: MAP, mode: MODE }), pw(B.page, '(pw, a) => pw.join(a.map, 1, a.mode)', { map: MAP, mode: MODE })]).catch(() => undefined);
+      await Promise.all([pw(A.page, '(pw, a) => pw.redeploy(a)', 0), pw(B.page, '(pw, a) => pw.redeploy(a)', 1)]).catch(() => undefined);
       await sleep(600);
     }
     await pw(A.page, '(pw, a) => pw.aimAt(a.id, a.zone)', { id: ids[1], zone: shots % 3 === 2 ? 'head' : 'body' });
@@ -441,7 +459,7 @@ async function glossySmoke(base) {
   const dSeen = Math.hypot(seen1.x - seen0.x, seen1.z - seen0.z);
   assert(dSeen > 0.4, `glossy: A sees B move (${dSeen.toFixed(2)} m)`);
   await until('glossy: zombies spawn', async () => (await state(A)).zombieCount > 0, 40000, 400);
-  await pw(B.page, '(pw, a) => pw.join(a.map, 1, a.mode)', { map: GLOSSY, mode: MODE });
+  await until('glossy: B redeploys', async () => (await pw(B.page, '(pw, a) => pw.redeploy(a)', 1)).ok, 20000, 600);
   const log0 = (await rows('hit_log')).length;
   await until('glossy: A hits B', async () => {
     const [x, y] = await Promise.all([state(A), state(B)]);
