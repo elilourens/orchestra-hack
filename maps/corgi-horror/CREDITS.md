@@ -52,15 +52,12 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 - plastic_monobloc_chair_01 — https://polyhaven.com/a/plastic_monobloc_chair_01 — CC0
 - potted_plant_04 — https://polyhaven.com/a/potted_plant_04 — CC0
 - propane_tank — https://polyhaven.com/a/propane_tank — CC0
-- rollershutter_door — https://polyhaven.com/a/rollershutter_door — CC0
-- rollershutter_window_01 — https://polyhaven.com/a/rollershutter_window_01 — CC0
 - round_wooden_table_02 — https://polyhaven.com/a/round_wooden_table_02 — CC0
 - rubber_duck_toy — https://polyhaven.com/a/rubber_duck_toy — CC0
 - security_camera_01 — https://polyhaven.com/a/security_camera_01 — CC0
 - side_table_01 — https://polyhaven.com/a/side_table_01 — CC0
 - sofa_03 — https://polyhaven.com/a/sofa_03 — CC0
 - standing_chalkboard_01 — https://polyhaven.com/a/standing_chalkboard_01 — CC0
-- street_lamp_01 — https://polyhaven.com/a/street_lamp_01 — CC0
 - tea_set_01 — https://polyhaven.com/a/tea_set_01 — CC0
 - throw_pillows_01 — https://polyhaven.com/a/throw_pillows_01 — CC0
 - trashbag — https://polyhaven.com/a/trashbag — CC0
@@ -76,7 +73,6 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 
 ## ambientCG materials (CC0)
 
-- Asphalt031 — https://ambientcg.com/view?id=Asphalt031 — CC0
 - Concrete034 — https://ambientcg.com/view?id=Concrete034 — CC0
 - Planks037A — https://ambientcg.com/view?id=Planks037A — CC0
 - Plaster001 — https://ambientcg.com/view?id=Plaster001 — CC0
@@ -100,16 +96,12 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 - bk_aa9e09236ea0 — BlendKit
 - bk_b4959e79b1b7 — BlendKit
 - bk_bf0159e54696 — BlendKit
-- Concrete bollard (bk_bollard) — https://www.blenderkit.com/asset-gallery-detail/bc8cfb8b-66b3-4340-b1ca-d69ca4f57a74/ — licence: cc_zero — author: Alexander Handjiev
 - Corgi in low poly style (bk_corgi) — https://www.blenderkit.com/asset-gallery-detail/9da771d2-befc-4f44-bf0c-af4352042ea1/ — licence: royalty_free — author: Dr. Carrrven
 - bk_d69d23c7074a — BlendKit
 - bk_e9b9ad052782 — BlendKit
 - bk_ef60fb472492 — BlendKit
-- bk_phonebox2 — BlendKit
-- Vintage Victorian Post Box (bk_postbox) — https://www.blenderkit.com/asset-gallery-detail/afbf8b52-9205-46a5-b56e-7c09e88f607d/ — licence: royalty_free — author: Davide Tirindelli
 - Plastic Road Barrier (bk_roadbarrier) — https://www.blenderkit.com/asset-gallery-detail/bf84b48c-9781-4a0b-9702-939e2cee5620/ — licence: royalty_free — author: REAL SCANS
 - Traffic Light (bk_trafficlight) — https://www.blenderkit.com/asset-gallery-detail/542b0b77-d849-4b37-a750-a6670267eb5b/ — licence: royalty_free — author: N9 Studio
-- Trash Bin (bk_trashbin) — https://www.blenderkit.com/asset-gallery-detail/82d6b237-68cf-4201-b374-1245b528a317/ — licence: royalty_free — author: Raul Camilov
 
 ## BlendKit set-dressing kit (served by the kit session; licences per its manifest)
 
@@ -118,8 +110,6 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 - Bricks (bkm_109ae0fd8781, used as texture set kBricks) — https://www.blendkit.com/asset-gallery-detail/109ae0fd-8781-4330-ae1f-99f0de993c0f/ — CC0
 - Dark Wood (bkm_f6dafee62d70, used as texture set kDarkWood) — https://www.blendkit.com/asset-gallery-detail/f6dafee6-2d70-47eb-9b63-e23cfe1eee14/ — CC0
 - Metal Plate (bkm_b050829a8830, used as texture set kMetalPlate) — https://www.blendkit.com/asset-gallery-detail/b050829a-8830-4802-8dc2-1c2278b773c0/ — CC0
-- Old Brick (bkm_63558c3091fa, used as texture set kOldBrick) — https://www.blendkit.com/asset-gallery-detail/63558c30-91fa-4744-97d6-e0f7cddb626c/ — CC0
-- Rough Plaster Brick (bkm_e89e7ddb7cbf, used as texture set kPlasterBrick) — https://www.blendkit.com/asset-gallery-detail/e89e7ddb-7cbf-4cf4-9187-d2f87a992661/ — CC0
 - Scan Broken road ground (bk_015bc9a1dacb) — https://www.blendkit.com/asset-gallery-detail/015bc9a1-dacb-4991-9a4d-5791f1be831f/ — CC0
 - Scan Street green electrical box (bk_1723c3da3a04) — https://www.blendkit.com/asset-gallery-detail/1723c3da-3a04-4d1d-aa1a-e86e0718ba95/ — CC0
 - Scan Lager broken road (bk_21376616eb05) — https://www.blendkit.com/asset-gallery-detail/21376616-eb05-4bf0-8e29-a01661962aee/ — CC0
@@ -139,6 +129,11 @@ Everything else (architecture from the Corgi Cafe layout, Style B textures, the 
 - Scan Broken brick red wall (bk_d69d23c7074a) — https://www.blendkit.com/asset-gallery-detail/d69d23c7-074a-4cb5-ba19-3f93e99166df/ — CC0
 - Scan Rusty Jar 02 (bk_e9b9ad052782) — https://www.blendkit.com/asset-gallery-detail/e9b9ad05-2782-4a48-8e51-adf06b7af5e3/ — CC0
 - Scan Broken stone roadblock (bk_ef60fb472492) — https://www.blendkit.com/asset-gallery-detail/ef60fb47-2492-497a-a5c6-a9f2267e1031/ — CC0
+
+## London / Shoreditch kit (pw-london-exterior session, procedural self-made, no external assets)
+
+- `LK_*` modules from `london_kit.blend` (facades, shopfronts, Overground bridge, K6, pillar box, lamps, bins, bus stop, vehicles, roadworks, ground tiles, markings, murals); see ~/inbox/merge/london-kit/KIT.md. Re-dressed for horror here (lights killed, shops boarded/shuttered).
+- Street layout and reflection fix from the Codex street pass (codex-handoff/HANDOFF.md).
 
 ## Code
 

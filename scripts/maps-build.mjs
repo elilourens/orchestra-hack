@@ -9,7 +9,7 @@ import { compareFingerprints, createIO, documentStats, GENERATOR, isCompressed, 
 import { buildMapNav, writeNavIfChanged } from './maps/nav.mjs';
 import { buildBVH } from './maps/physics.mjs';
 import { formatManifest, occluderVolume, soupBounds } from './maps/pipeline.mjs';
-import { findDates, glbJsonChunk, stripDocumentDates } from './maps/strip-dates.mjs';
+import { findDatesInJson, glbJsonChunk, stripDocumentDates } from './maps/strip-dates.mjs';
 import { loadWithThree } from './maps/three-load.mjs';
 import { validateLayout, wallSanity } from './maps/validate.mjs';
 
@@ -68,7 +68,7 @@ async function buildMap(io, id, srcFlag) {
   const srcBytes = srcBuf.length;
   const srcJson = glbJsonChunk(srcBuf);
   const srcGenerator = srcJson ? JSON.parse(srcJson).asset?.generator : undefined;
-  const alreadyBuilt = srcGenerator === GENERATOR && findDates(srcJson).length === 0;
+  const alreadyBuilt = srcGenerator === GENERATOR && findDatesInJson(srcJson ?? '{}').length === 0;
   const doc = await io.readBinary(new Uint8Array(srcBuf));
   const before = documentStats(doc);
   const fpBefore = nodeFingerprint(doc);
@@ -86,7 +86,7 @@ async function buildMap(io, id, srcFlag) {
   }
 
   const json = glbJsonChunk(out);
-  const left = findDates(json ?? '');
+  const left = findDatesInJson(json ?? '{}');
   if (left.length > 0) throw new Error(`${id}: date-like strings remain in the GLB JSON chunk: ${left.map(d => `${d.name} "${d.match}"`).join(', ')}`);
 
   const outDoc = await io.readBinary(new Uint8Array(out));

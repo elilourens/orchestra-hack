@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { validateMapManifest } from '../../shared/src/map.ts';
 import { buildCollisionSoup } from '../maps/collision.mjs';
 import { buildBVH } from '../maps/physics.mjs';
-import { findDates, glbJsonChunk } from '../maps/strip-dates.mjs';
+import { findDatesInJson, glbJsonChunk } from '../maps/strip-dates.mjs';
 import { loadWithThree } from '../maps/three-load.mjs';
 import { validateLayout } from '../maps/validate.mjs';
 
@@ -21,7 +21,7 @@ describe.each(ids)('shipped map %s', id => {
   it('has a date-free, meshopt-compressed GLB JSON chunk', () => {
     const json = glbJsonChunk(bytes);
     expect(json).toBeTruthy();
-    expect(findDates(json!)).toEqual([]);
+    expect(findDatesInJson(json!)).toEqual([]);
     expect(JSON.parse(json!).extensionsUsed).toContain('EXT_meshopt_compression');
   });
 
