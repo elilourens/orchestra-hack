@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -14,6 +14,7 @@ const FORGE_PROMPT = process.env.E2E_FORGE_PROMPT || 'steampunk crocodile revolv
 const MAPS_ORDER = ['corgi-cafe', 'corgi-horror'];
 
 mkdirSync(OUT, { recursive: true });
+for (const f of readdirSync(OUT)) if (f.endsWith('.png')) rmSync(join(OUT, f));
 const logPath = join(OUT, 'e2e.log');
 const procLog = join(OUT, 'processes.log');
 writeFileSync(logPath, '');
