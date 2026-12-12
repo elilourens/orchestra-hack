@@ -60,6 +60,7 @@ import { Fx } from '../weapons/fx.ts';
 import { Viewmodel } from '../weapons/viewmodel.ts';
 import { RecoilDriver } from '../weapons/recoil.ts';
 import { Hud, type ScoreRow } from '../ui/hud.ts';
+import { CrateSystem } from './crate/crate.ts';
 
 export interface MapEntry {
   id: string;
@@ -170,6 +171,7 @@ export class Game {
   sprinting = false;
   mode: GameMode = DEFAULT_MODE;
   readonly horde: Horde;
+  readonly crates: CrateSystem;
   maxSpeedSeen = 0;
   corrections = 0;
   sensitivity = 1;
@@ -219,6 +221,7 @@ export class Game {
     this.hud = new Hud(hudParent);
     this.fx = new Fx(this.scene);
     this.horde = new Horde(this.scene);
+    this.crates = new CrateSystem(this);
     net.onZombieHit(h => this.onZombieHit(h));
     net.onDisconnect(() => this.hud.setDisconnected(true));
     this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
@@ -357,6 +360,7 @@ export class Game {
       if (code === this.binds.scoreboard) this.hud.showBoard(true);
       if (code === this.binds.primary && !this.keys.has(code)) this.switchSlot('primary');
       if (code === this.binds.secondary && !this.keys.has(code)) this.switchSlot('secondary');
+      if (!this.keys.has(code)) this.crates.key(code);
       this.keys.add(code);
     } else {
       this.keys.delete(code);
@@ -967,6 +971,7 @@ export class Game {
     this.updateProjectiles();
     this.horde.update(this.net.matchZombies(), this.net.clock.toServer(performance.now()), dt);
     this.fx.update(dt);
+    this.crates.update(dt);
     const moving = active && (this.held('forward') || this.held('back') || this.held('left') || this.held('right')) ? 1 : 0;
     this.viewmodel.update(dt, moving);
     if (me) {
@@ -1027,6 +1032,7 @@ export class Game {
     for (const a of this.avatars.values()) a.dispose(this.scene);
     this.avatars.clear();
     this.horde.dispose(this.scene);
+    this.crates.dispose();
     this.scene.remove(this.camera);
     this.camera.children.length = 0;
   }

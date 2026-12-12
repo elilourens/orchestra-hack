@@ -17,6 +17,43 @@ export const Combat = __t.object("Combat", {
     equipUntil: __t.u64(),
 });
 export type Combat = __Infer<typeof Combat>;
+export const CrateConfig = __t.object("CrateConfig", {
+    id: __t.u32(),
+    cost: __t.u32(),
+});
+export type CrateConfig = __Infer<typeof CrateConfig>;
+export const CratePurse = __t.object("CratePurse", {
+    identity: __t.identity(),
+    spent: __t.u32(),
+});
+export type CratePurse = __Infer<typeof CratePurse>;
+export const CrateTimer = __t.object("CrateTimer", {
+    scheduledId: __t.u64(),
+    scheduledAt: __t.scheduleAt(),
+    useId: __t.u64(),
+});
+export type CrateTimer = __Infer<typeof CrateTimer>;
+export const CrateUse = __t.object("CrateUse", {
+    id: __t.u64(),
+    matchId: __t.u32(),
+    crateIdx: __t.u8(),
+    opener: __t.identity(),
+    seed: __t.u32(),
+    phase: __t.u8(),
+    stage: __t.string(),
+    etaMs: __t.u32(),
+    stageAt: __t.u64(),
+    prompt: __t.string(),
+    conceptUrl: __t.string(),
+    source: __t.string(),
+    weaponId: __t.u64(),
+    cost: __t.u32(),
+    startedAt: __t.u64(),
+    readyAt: __t.u64(),
+    expiresAt: __t.u64(),
+    endedAt: __t.u64(),
+});
+export type CrateUse = __Infer<typeof CrateUse>;
 export const ForgeKey = __t.object("ForgeKey", {
     id: __t.u32(),
     key: __t.string(),

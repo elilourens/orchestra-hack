@@ -9,3 +9,4 @@ export * from './zombies.ts';
 export * from './movement.ts';
 export * from './balance/index.ts';
 export * from './receipt.ts';
+export * from './crate.ts';

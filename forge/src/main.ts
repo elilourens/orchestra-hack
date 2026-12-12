@@ -11,6 +11,9 @@ try {
   const shown = addr.host.includes(':') ? `[${addr.host}]` : addr.host;
   console.log(`forge: listening on http://${shown}:${addr.port} (${forge.service.summary()})`);
   if (!env.envFileFound) console.log(`forge: no key file at ${env.envFile}; live generators are off`);
+  const cs = forge.crates.status();
+  console.log(`forge: crates pool ${cs.pool}/${cs.poolSize}, spend cap $${cs.capUsd.toFixed(2)}, ${cs.live ? 'live' : 'starter fallback only'}`);
+  forge.crates.start();
 } catch (e) {
   console.error(`forge: cannot listen on ${host}:${port}: ${(e as Error).message}`);
   process.exit(1);

@@ -2,9 +2,10 @@ import { closeSync, createReadStream, existsSync, fstatSync, openSync } from 'no
 import { pipeline } from 'node:stream';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { CharacterEvent, CharacterRequest, ForgeEvent, GenerateRequest } from '@oh/shared';
+import type { CharacterEvent, CharacterRequest, CrateEvent, ForgeEvent, GenerateRequest } from '@oh/shared';
 import { findStarter, starterIndex } from './bpy/starter.ts';
 import { ASSET_ID_RE } from './cache.ts';
+import { CrateForge, validateCrateRequest } from './crate.ts';
 import { type ForgeEnv, envInt, scrubSecrets } from './env.ts';
 import { ForgeService, type ForgeServiceOptions, type StatusCallback, ValidationError, validateRequest } from './service.ts';
 
@@ -107,6 +108,7 @@ function clientIp(req: IncomingMessage): string {
 export interface ForgeServer {
   server: Server;
   service: ForgeService;
+  crates: CrateForge;
   listen(port?: number, host?: string): Promise<{ host: string; port: number }>;
   close(): Promise<void>;
 }
@@ -114,6 +116,7 @@ export interface ForgeServer {
 export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
   const env: ForgeEnv = o.env;
   const service = new ForgeService(o);
+  const crates = new CrateForge(service);
   const limiter = new RateLimiter(envInt(env, 'FORGE_RATE_LIMIT', 60, 1, 100000));
   const assetLimiter = new RateLimiter(envInt(env, 'FORGE_ASSET_RATE_LIMIT', 1200, 1, 1000000));
   const maxBody = envInt(env, 'FORGE_MAX_BODY', 16 * 1024, 256, 1024 * 1024);
@@ -197,6 +200,34 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     });
   };
 
+  const handleCrate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const rl = limiter.take(clientIp(req));
+    if (!rl.ok) throw Object.assign(new HttpError(429, 'rate limit exceeded'), { retryAfterS: rl.retryAfterS });
+    const ct = String(req.headers['content-type'] ?? '');
+    if (ct && !ct.includes('json')) throw new HttpError(415, 'content-type must be application/json');
+    const text = await readBody(req, maxBody, bodyDeadline);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new HttpError(400, 'body is not valid JSON');
+    }
+    const request = validateCrateRequest(body);
+    await admit(res, async signal => {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+      const emit = (ev: CrateEvent): void => {
+        if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(ev)}\n`);
+      };
+      emit({ type: 'stage', stage: 'opening', message: 'crate accepted' });
+      try {
+        emit({ type: 'done', result: await crates.deliver(request, emit, signal) });
+      } catch (e) {
+        emit({ type: 'error', message: scrubSecrets((e as Error).message ?? 'crate forge failed', env).slice(0, 300) });
+      }
+      res.end();
+    });
+  };
+
   const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string, cache: string): void => {
     let fd: number;
     try {
@@ -277,6 +308,27 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
         await handleCharacter(req, res, s === '1' || s === 'true');
         return;
       }
+      if (path === `${API}/crate`) {
+        if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
+        await handleCrate(req, res);
+        return;
+      }
+      if (path === `${API}/crate/status`) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+        sendJson(res, 200, crates.status());
+        return;
+      }
+      if (path.startsWith(`${API}/crate/concept/`)) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+        const rl = assetLimiter.take(clientIp(req));
+        if (!rl.ok) throw new HttpError(429, 'rate limit exceeded');
+        const name = path.slice(`${API}/crate/concept/`.length);
+        const file = crates.conceptPath(name);
+        if (!file) throw new HttpError(404, 'not found');
+        const ext = name.split('.').pop();
+        sendFile(req, res, file, ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg', 'public, max-age=31536000, immutable');
+        return;
+      }
       if (path === `${API}/starter` || path.startsWith(`${API}/starter/`)) {
         if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
         handleStarter(req, res, path.slice(`${API}/starter`.length).replace(/^\//, ''));
@@ -308,6 +360,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
   return {
     server,
     service,
+    crates,
     listen(port = 8787, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -319,6 +372,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
       });
     },
     close() {
+      crates.close();
       service.close();
       return new Promise(resolve => {
         server.close(() => resolve());

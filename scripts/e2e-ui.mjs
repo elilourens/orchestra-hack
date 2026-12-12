@@ -128,6 +128,7 @@ try {
     await waitReady(stdbPort);
     await publishLocal({ port: stdbPort, db: 'cw-ui', modulePath: join(root, 'server') });
     await callReducer({ port: stdbPort, db: 'cw-ui', reducer: 'set_forge_key', args: [receiptKey] });
+    await callReducer({ port: stdbPort, db: 'cw-ui', reducer: 'set_crate_config', args: [0] });
     liveEnv.STDB_URL = `ws://127.0.0.1:${stdbPort}`;
     liveEnv.STDB_DB = 'cw-ui';
     log(`local SpacetimeDB on 127.0.0.1:${stdbPort} with the server module published as cw-ui`);

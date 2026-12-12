@@ -1,0 +1,21 @@
+import { TypeBuilder as __TypeBuilder, t as __t, type AlgebraicTypeType as __AlgebraicTypeType, type Infer as __Infer, } from "spacetimedb";
+export default __t.row({
+    id: __t.u64().primaryKey(),
+    matchId: __t.u32().name("match_id"),
+    crateIdx: __t.u8().name("crate_idx"),
+    opener: __t.identity(),
+    seed: __t.u32(),
+    phase: __t.u8(),
+    stage: __t.string(),
+    etaMs: __t.u32().name("eta_ms"),
+    stageAt: __t.u64().name("stage_at"),
+    prompt: __t.string(),
+    conceptUrl: __t.string().name("concept_url"),
+    source: __t.string(),
+    weaponId: __t.u64().name("weapon_id"),
+    cost: __t.u32(),
+    startedAt: __t.u64().name("started_at"),
+    readyAt: __t.u64().name("ready_at"),
+    expiresAt: __t.u64().name("expires_at"),
+    endedAt: __t.u64().name("ended_at"),
+});

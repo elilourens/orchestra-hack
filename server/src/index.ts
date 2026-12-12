@@ -1,6 +1,28 @@
 import { schema, table, t, SenderError, type ReducerCtx } from 'spacetimedb/server';
 import { ScheduleAt, Timestamp, type Identity } from 'spacetimedb';
 import {
+  CRATE_COOLDOWN_MS,
+  CRATE_COST,
+  CRATE_FORGE_TIMEOUT_MS,
+  CRATE_MAX_COST,
+  CRATE_PHASE_FAILED,
+  CRATE_PHASE_FORGING,
+  CRATE_PHASE_READY,
+  CRATE_PHASE_SUNK,
+  CRATE_PHASE_TAKEN,
+  CRATE_SOURCES,
+  CRATE_TAKE_WINDOW_MS,
+  crateActive,
+  crateOpenError,
+  cratePayload,
+  crateReadyAt,
+  crateSeed,
+  crateSpot,
+  crateStageIndex,
+  crateTakeError,
+  isCratePrompt,
+  isCrateStage,
+  validCrateConceptUrl,
   DEFAULT_MODE,
   HIT_ZONE_BODY,
   HIT_ZONE_HEAD,
@@ -373,6 +395,55 @@ const respawnTimer = table(
   },
 );
 
+const crateUse = table(
+  { name: 'crate_use', public: true },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    matchId: t.u32().index('btree'),
+    crateIdx: t.u8(),
+    opener: t.identity().index('btree'),
+    seed: t.u32(),
+    phase: t.u8(),
+    stage: t.string(),
+    etaMs: t.u32(),
+    stageAt: t.u64(),
+    prompt: t.string(),
+    conceptUrl: t.string(),
+    source: t.string(),
+    weaponId: t.u64(),
+    cost: t.u32(),
+    startedAt: t.u64(),
+    readyAt: t.u64(),
+    expiresAt: t.u64(),
+    endedAt: t.u64(),
+  },
+);
+
+const cratePurse = table(
+  { name: 'crate_purse', public: true },
+  {
+    identity: t.identity().primaryKey(),
+    spent: t.u32(),
+  },
+);
+
+const crateConfig = table(
+  { name: 'crate_config', public: true },
+  {
+    id: t.u32().primaryKey(),
+    cost: t.u32(),
+  },
+);
+
+const crateTimer = table(
+  { name: 'crate_timer' },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    scheduledAt: t.scheduleAt(),
+    useId: t.u64(),
+  },
+);
+
 const spacetimedb = schema({
   player,
   pose,
@@ -395,6 +466,10 @@ const spacetimedb = schema({
   zombieHit,
   zombieTimer,
   moveState,
+  crateUse,
+  cratePurse,
+  crateConfig,
+  crateTimer,
 });
 export default spacetimedb;
 
@@ -406,6 +481,7 @@ type WeaponRow = NonNullable<ReturnType<Ctx['db']['weapon']['id']['find']>>;
 type MatchRow = NonNullable<ReturnType<Ctx['db']['match']['id']['find']>>;
 type ZombieRow = NonNullable<ReturnType<Ctx['db']['zombie']['id']['find']>>;
 type WaveRow = NonNullable<ReturnType<Ctx['db']['wave']['matchId']['find']>>;
+type CrateUseRow = NonNullable<ReturnType<Ctx['db']['crateUse']['id']['find']>>;
 
 const HIT_LOG_CAP = 500n;
 const HISTORY_SLOT_MS = 16;
@@ -1035,20 +1111,19 @@ export const register_weapon = spacetimedb.reducer(
   },
 );
 
-export const equip_weapon = spacetimedb.reducer({ weaponId: t.u64() }, (ctx, { weaponId }) => {
-  const p = requirePlayer(ctx);
+function equipOwned(ctx: Ctx, p: PlayerRow, weaponId: bigint): void {
   if (p.weaponId === weaponId) return;
   const row = ctx.db.weapon.id.find(weaponId);
   if (!row) throw new SenderError('no such weapon');
-  if (!row.isPreset && !row.owner.isEqual(ctx.sender)) throw new SenderError('not your weapon');
+  if (!row.isPreset && !row.owner.isEqual(p.identity)) throw new SenderError('not your weapon');
   const now = nowUs(ctx);
   const oldStats = weaponStats(ctx.db.weapon.id.find(p.weaponId));
   const w = weaponStats(row);
-  let c = ensureCombat(ctx, ctx.sender, w.magSize);
+  let c = ensureCombat(ctx, p.identity, w.magSize);
   c = refreshReload(ctx, c, oldStats);
-  const hex = ctx.sender.toHexString();
+  const hex = p.identity.toHexString();
   const oldKey = `${hex}:${p.weaponId}`;
-  const saved = { key: oldKey, identity: ctx.sender, ammo: c.ammo, reloadUntil: c.reloadUntil };
+  const saved = { key: oldKey, identity: p.identity, ammo: c.ammo, reloadUntil: c.reloadUntil };
   if (ctx.db.magazine.key.find(oldKey)) ctx.db.magazine.key.update(saved);
   else ctx.db.magazine.insert(saved);
   const mag = ctx.db.magazine.key.find(`${hex}:${weaponId}`);
@@ -1060,6 +1135,10 @@ export const equip_weapon = spacetimedb.reducer({ weaponId: t.u64() }, (ctx, { w
   }
   ctx.db.player.identity.update({ ...p, weaponId });
   ctx.db.combat.identity.update({ ...c, ammo, reloadUntil, equipUntil: now + msToUs(EQUIP_MS) });
+}
+
+export const equip_weapon = spacetimedb.reducer({ weaponId: t.u64() }, (ctx, { weaponId }) => {
+  equipOwned(ctx, requirePlayer(ctx), weaponId);
 });
 
 export const respawn_tick = spacetimedb.reducer({ onSchedule: respawnTimer }, { timer: respawnTimer.rowType }, (ctx, { timer }) => {
@@ -1409,3 +1488,221 @@ function pruneOffline(ctx: Ctx): void {
     for (const w of mine) ctx.db.weapon.id.delete(w);
   }
 }
+
+function crateCost(ctx: Ctx): number {
+  return ctx.db.crateConfig.id.find(1)?.cost ?? CRATE_COST;
+}
+
+function crateSpent(ctx: Ctx, identity: Identity): number {
+  return ctx.db.cratePurse.identity.find(identity)?.spent ?? 0;
+}
+
+function adjustPurse(ctx: Ctx, identity: Identity, delta: number): void {
+  const cur = ctx.db.cratePurse.identity.find(identity);
+  const spent = Math.max(0, Math.min(0xffffffff, (cur?.spent ?? 0) + delta));
+  if (cur) ctx.db.cratePurse.identity.update({ ...cur, spent });
+  else ctx.db.cratePurse.insert({ identity, spent });
+}
+
+function scheduleCrate(ctx: Ctx, useId: bigint, atUs: bigint): void {
+  ctx.db.crateTimer.insert({ scheduledId: 0n, scheduledAt: ScheduleAt.time(atUs), useId });
+}
+
+function requireOpenerUse(ctx: Ctx, useId: bigint): CrateUseRow {
+  const u = ctx.db.crateUse.id.find(useId);
+  if (!u) throw new SenderError('no such crate use');
+  if (!u.opener.isEqual(ctx.sender)) throw new SenderError('not your crate');
+  return u;
+}
+
+function endCrate(ctx: Ctx, u: CrateUseRow, phase: number): CrateUseRow {
+  const next = { ...u, phase, endedAt: nowUs(ctx) };
+  ctx.db.crateUse.id.update(next);
+  return next;
+}
+
+function failCrate(ctx: Ctx, u: CrateUseRow, stage: string): void {
+  endCrate(ctx, { ...u, stage }, CRATE_PHASE_FAILED);
+  if (u.cost > 0) adjustPurse(ctx, u.opener, -u.cost);
+}
+
+function sinkCrate(ctx: Ctx, u: CrateUseRow): void {
+  endCrate(ctx, u, CRATE_PHASE_SUNK);
+  if (u.weaponId === 0n) return;
+  for (const pl of ctx.db.player.iter()) if (pl.weaponId === u.weaponId) return;
+  const w = ctx.db.weapon.id.find(u.weaponId);
+  if (w && !w.isPreset) ctx.db.weapon.id.delete(u.weaponId);
+}
+
+function playerPos(ctx: Ctx, identity: Identity): { x: number; y: number; z: number } | null {
+  const ps = ctx.db.pose.identity.find(identity);
+  return ps ? { x: ps.x, y: ps.y, z: ps.z } : null;
+}
+
+export const set_crate_config = spacetimedb.reducer({ cost: t.u32() }, (ctx, { cost }) => {
+  const k = ctx.db.forgeKey.id.find(1);
+  if (!k || !k.setter.isEqual(ctx.sender)) throw new SenderError('only the forge operator can configure crates');
+  if (cost > CRATE_MAX_COST) throw new SenderError('crate cost too high');
+  const cur = ctx.db.crateConfig.id.find(1);
+  if (cur) ctx.db.crateConfig.id.update({ ...cur, cost });
+  else ctx.db.crateConfig.insert({ id: 1, cost });
+});
+
+export const open_crate = spacetimedb.reducer({ crateIdx: t.u8() }, (ctx, { crateIdx }) => {
+  const p = requirePlayer(ctx);
+  const now = nowUs(ctx);
+  const spot = p.matchId !== 0 ? crateSpot(p.mapId, crateIdx) : undefined;
+  const mine: CrateUseRow[] = [];
+  for (const u of ctx.db.crateUse.matchId.filter(p.matchId)) if (u.crateIdx === crateIdx) mine.push(u);
+  let busy = false;
+  let lastEnd = 0n;
+  for (const u of mine) {
+    if (crateActive(u.phase)) busy = true;
+    else if (u.endedAt > lastEnd) lastEnd = u.endedAt;
+  }
+  let openerBusy = false;
+  for (const u of ctx.db.crateUse.opener.filter(ctx.sender)) if (crateActive(u.phase)) openerBusy = true;
+  const cost = crateCost(ctx);
+  const cooldownLeftMs = lastEnd > 0n ? Math.max(0, usToMs(lastEnd + msToUs(CRATE_COOLDOWN_MS) - now)) : 0;
+  const err = crateOpenError({
+    inMatch: p.matchId !== 0,
+    alive: p.alive,
+    spot,
+    pos: playerPos(ctx, ctx.sender),
+    busy,
+    openerBusy,
+    cooldownLeftMs,
+    points: p.score - Math.min(p.score, crateSpent(ctx, ctx.sender)),
+    cost,
+  });
+  if (err) throw new SenderError(err);
+  for (const u of mine) ctx.db.crateUse.id.delete(u.id);
+  if (cost > 0) adjustPurse(ctx, ctx.sender, cost);
+  const seed = crateSeed([now, ctx.sender.toHexString(), p.matchId, crateIdx]);
+  const row = ctx.db.crateUse.insert({
+    id: 0n,
+    matchId: p.matchId,
+    crateIdx,
+    opener: ctx.sender,
+    seed,
+    phase: CRATE_PHASE_FORGING,
+    stage: 'opening',
+    etaMs: 0,
+    stageAt: now,
+    prompt: '',
+    conceptUrl: '',
+    source: '',
+    weaponId: 0n,
+    cost,
+    startedAt: now,
+    readyAt: 0n,
+    expiresAt: 0n,
+    endedAt: 0n,
+  });
+  scheduleCrate(ctx, row.id, now + msToUs(CRATE_FORGE_TIMEOUT_MS));
+});
+
+export const crate_stage = spacetimedb.reducer(
+  { useId: t.u64(), stage: t.string(), etaMs: t.u32(), conceptUrl: t.string() },
+  (ctx, { useId, stage, etaMs, conceptUrl }) => {
+    const u = requireOpenerUse(ctx, useId);
+    if (u.phase !== CRATE_PHASE_FORGING) return;
+    if (!isCrateStage(stage) || stage === 'done') throw new SenderError('bad crate stage');
+    if (!validCrateConceptUrl(conceptUrl)) throw new SenderError('bad concept url');
+    if (crateStageIndex(stage) < crateStageIndex(u.stage)) return;
+    ctx.db.crateUse.id.update({ ...u, stage, etaMs: Math.min(etaMs, 600_000), stageAt: nowUs(ctx), conceptUrl: conceptUrl || u.conceptUrl });
+  },
+);
+
+export const crate_deliver = spacetimedb.reducer(
+  { useId: t.u64(), prompt: t.string(), statsJson: t.string(), glbUrl: t.string(), generator: t.string(), source: t.string(), conceptUrl: t.string(), receipt: t.string() },
+  (ctx, a) => {
+    const u = requireOpenerUse(ctx, a.useId);
+    if (u.phase !== CRATE_PHASE_FORGING) throw new SenderError('crate is not forging');
+    if (a.statsJson.length > 8000) throw new SenderError('stats too large');
+    if (!a.glbUrl || !validGlbUrl(a.glbUrl)) throw new SenderError('bad glb url');
+    if (!isCratePrompt(a.prompt)) throw new SenderError('not a crate prompt');
+    if (!validCrateConceptUrl(a.conceptUrl)) throw new SenderError('bad concept url');
+    requireReceipt(ctx, 'weapon', a.receipt, a.glbUrl, a.generator, cratePayload(a.useId, u.seed, a.prompt, a.statsJson));
+    let raw: unknown;
+    try {
+      raw = JSON.parse(a.statsJson);
+    } catch {
+      throw new SenderError('stats are not JSON');
+    }
+    const stats = clampWeapon(raw);
+    const generator = a.generator.replace(/[^a-z0-9:-]/gi, '').slice(0, 32) || 'unknown';
+    const source = (CRATE_SOURCES as readonly string[]).includes(a.source) ? a.source : 'live';
+    const mine: WeaponRow[] = [];
+    for (const w of ctx.db.weapon.owner.filter(ctx.sender)) if (!w.isPreset) mine.push(w);
+    if (mine.length >= WEAPONS_PER_OWNER) {
+      const equipped = ctx.db.player.identity.find(ctx.sender)?.weaponId ?? 0n;
+      mine.sort((x, y) => (x.id < y.id ? -1 : 1));
+      const victim = mine.find(w => w.id !== equipped);
+      if (victim) ctx.db.weapon.id.delete(victim.id);
+    }
+    pruneWeapons(ctx);
+    const w = ctx.db.weapon.insert({
+      id: 0n,
+      owner: ctx.sender,
+      isPreset: false,
+      name: stats.name,
+      statsJson: JSON.stringify(stats),
+      glbUrl: a.glbUrl,
+      generator,
+      prompt: a.prompt,
+    });
+    const now = nowUs(ctx);
+    const readyAt = msToUs(crateReadyAt(usToMs(u.startedAt), usToMs(now)));
+    const expiresAt = readyAt + msToUs(CRATE_TAKE_WINDOW_MS);
+    ctx.db.crateUse.id.update({
+      ...u,
+      phase: CRATE_PHASE_READY,
+      stage: 'done',
+      stageAt: now,
+      prompt: a.prompt,
+      conceptUrl: a.conceptUrl || u.conceptUrl,
+      source,
+      weaponId: w.id,
+      readyAt,
+      expiresAt,
+    });
+    scheduleCrate(ctx, u.id, expiresAt + msToUs(50));
+  },
+);
+
+export const crate_fail = spacetimedb.reducer({ useId: t.u64() }, (ctx, { useId }) => {
+  const u = requireOpenerUse(ctx, useId);
+  if (u.phase !== CRATE_PHASE_FORGING) return;
+  failCrate(ctx, u, 'failed');
+});
+
+export const take_crate = spacetimedb.reducer({ useId: t.u64() }, (ctx, { useId }) => {
+  const p = requirePlayer(ctx);
+  const u = ctx.db.crateUse.id.find(useId);
+  if (!u) throw new SenderError('no such crate use');
+  const now = nowUs(ctx);
+  const err = crateTakeError({
+    isOpener: u.opener.isEqual(ctx.sender),
+    phase: u.phase,
+    nowMs: usToMs(now),
+    readyAtMs: usToMs(u.readyAt),
+    expiresAtMs: usToMs(u.expiresAt),
+    alive: p.alive && p.matchId === u.matchId,
+    spot: crateSpot(p.mapId, u.crateIdx),
+    pos: playerPos(ctx, ctx.sender),
+  });
+  if (err) throw new SenderError(err);
+  endCrate(ctx, u, CRATE_PHASE_TAKEN);
+  equipOwned(ctx, p, u.weaponId);
+});
+
+export const crate_tick = spacetimedb.reducer({ onSchedule: crateTimer }, { timer: crateTimer.rowType }, (ctx, { timer }) => {
+  requireScheduler(ctx);
+  if (ctx.db.crateTimer.scheduledId.find(timer.scheduledId)) ctx.db.crateTimer.scheduledId.delete(timer.scheduledId);
+  const u = ctx.db.crateUse.id.find(timer.useId);
+  if (!u) return;
+  const now = nowUs(ctx);
+  if (u.phase === CRATE_PHASE_FORGING && now >= u.startedAt + msToUs(CRATE_FORGE_TIMEOUT_MS)) failCrate(ctx, u, 'timeout');
+  else if (u.phase === CRATE_PHASE_READY && now >= u.expiresAt) sinkCrate(ctx, u);
+});
