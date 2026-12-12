@@ -3,7 +3,7 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, 
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
-import { freePort, publishLocal, sql, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
+import { configureForgeKey, freePort, publishLocal, sql, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
 import { repoRoot, runProc, startProc, stopProc, waitHttp } from './lib/procs.mjs';
 import { GL_MODE, forgeEnv, forgeLiveMode, glLabel, launchArgs } from './lib/e2e-common.mjs';
 
@@ -294,25 +294,39 @@ async function killZombie(K, ids) {
   let shots = 0;
   let accepted = 0;
   let target = null;
+  let targetHits = 0;
+  let targetShots = 0;
   await until('player C kills a zombie', async () => {
     const s = await state(K);
     if (!s.alive) return false;
     const live = (await pw(K.page, 'pw => pw.zombies()')).filter(z => !z.dead);
     if (live.length === 0) return false;
     let z = live.find(q => q.id === target);
+    if (z && targetShots >= 6 && s.zombieHits === targetHits) z = undefined;
     if (!z) {
-      live.sort((a, b) => Math.hypot(a.pos.x - s.pos.x, a.pos.z - s.pos.z) - Math.hypot(b.pos.x - s.pos.x, b.pos.z - s.pos.z));
-      z = live[0];
+      const pool = live.filter(q => q.visible && q.id !== target);
+      const pick = pool.length ? pool : live;
+      pick.sort((a, b) => Math.hypot(a.pos.x - s.pos.x, a.pos.z - s.pos.z) - Math.hypot(b.pos.x - s.pos.x, b.pos.z - s.pos.z));
+      z = pick[0];
       target = z.id;
+      targetShots = 0;
+      targetHits = s.zombieHits;
+    }
+    if (s.zombieHits !== targetHits) {
+      targetHits = s.zombieHits;
+      targetShots = 0;
     }
     await pw(K.page, '(pw, a) => pw.aimAtZombie(a.id, a.zone)', { id: z.id, zone: shots % 3 === 2 ? 'head' : 'body' });
     const r = await pw(K.page, 'pw => pw.fire()');
     shots++;
+    targetShots++;
     if (r && r.ok) accepted++;
     const p = await playerRow(ids[2]);
     return num(p.zombie_kills ?? p.zombieKills) > zk0;
   }, 120000, 350);
-  const zHits = (await state(K)).zombieHits;
+  const kState = await state(K);
+  const zHits = kState.zombieHits;
+  log(`zombie shots: ${shots} pulls, client-predicted zombie hits ${kState.predictedZombieHits}, server zombie hits ${zHits}`);
   const p = await playerRow(ids[2]);
   step('zombie kill registers on the server', { shots, accepted, zombieHits: zHits, zombieKills: num(p.zombie_kills ?? p.zombieKills), score: num(p.score) });
 }
@@ -377,6 +391,12 @@ async function phaseForge(players, ids) {
       return a && a.weaponId === forged.weaponId && a.weaponGlb === forged.glbUrl;
     });
   }, 30000);
+  const tampered = { ...forged.forgeStats, damage: 95, rpm: 1200 };
+  const r1 = await pw(A.page, '(pw, a) => pw.registerRaw(a.n, a.s, a.g, "kit", a.r)', { n: 'Cheat', s: JSON.stringify(tampered), g: forged.glbUrl, r: forged.receipt });
+  const r2 = await pw(A.page, '(pw, a) => pw.registerRaw(a.n, a.s, a.g, "kit", "")', { n: 'Cheat', s: JSON.stringify(forged.forgeStats), g: forged.glbUrl });
+  const r3 = await pw(B.page, '(pw, a) => pw.registerRaw(a.n, a.s, a.g, "kit", a.r)', { n: 'Stolen', s: JSON.stringify(forged.forgeStats), g: forged.glbUrl, r: forged.receipt });
+  assert(/bad_signature/.test(r1) && /malformed/.test(r2) && /bad_signature/.test(r3), `forged stats, missing and stolen receipts are rejected (${r1} | ${r2} | ${r3})`);
+  step('server rejects tampered, missing and stolen forge receipts', { tampered: r1.slice(0, 60), missing: r2.slice(0, 60), stolen: r3.slice(0, 60) });
   step('weapon forged by A appears and renders for B and C', { weaponId: forged.weaponId, glbUrl: forged.glbUrl, name: forged.stats?.name, mode: forged.mode });
   for (const [P, tag] of [[B, 'b'], [C, 'c']]) {
     const s = await state(P);
@@ -488,9 +508,10 @@ async function main() {
   stdbChild = startLocal({ port: PORT, dataDir, logStream: createWriteStream(procLog, { flags: 'a' }) });
   await waitReady(PORT);
   await publishLocal({ port: PORT, db: DB, modulePath: join(repoRoot, 'server'), clear: true });
+  const receiptKey = await configureForgeKey({ port: PORT, db: DB });
   step('module published to local SpacetimeDB', { port: PORT });
   const forgePort = await freePort();
-  procs.push(startProc('forge', process.execPath, ['forge/src/main.ts'], { env: forgeEnv(forgePort), logFile: procLog }));
+  procs.push(startProc('forge', process.execPath, ['forge/src/main.ts'], { env: forgeEnv(forgePort, receiptKey), logFile: procLog }));
   const health = await (await waitHttp(`http://127.0.0.1:${forgePort}/api/forge/health`, 30000)).json();
   assert(health.generators.every(g => g.mode !== 'live') || process.env.E2E_LIVE_FORGE === '1', `forge fully mocked (${health.generators.map(g => `${g.id}:${g.mode}`).join(' ')})`);
   step('forge up, fully mocked', { generators: health.generators.map(g => `${g.id}:${g.mode}`) });

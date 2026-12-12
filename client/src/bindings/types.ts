@@ -17,6 +17,12 @@ export const Combat = __t.object("Combat", {
     equipUntil: __t.u64(),
 });
 export type Combat = __Infer<typeof Combat>;
+export const ForgeKey = __t.object("ForgeKey", {
+    id: __t.u32(),
+    key: __t.string(),
+    setter: __t.identity(),
+});
+export type ForgeKey = __Infer<typeof ForgeKey>;
 export const HitEvent = __t.object("HitEvent", {
     matchId: __t.u32(),
     attacker: __t.identity(),

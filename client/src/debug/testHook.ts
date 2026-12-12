@@ -9,6 +9,7 @@ export interface TestHook {
   redeploy(spawnHint: number): Promise<{ ok: boolean; reason: string }>;
   corrections(): number;
   netDebug(): unknown;
+  registerRaw(name: string, statsJson: string, glbUrl: string, generator: string, receipt: string): Promise<string>;
   aimAtZombie(zombieId: string, zone: 'head' | 'body'): boolean;
   zombies(): unknown[];
   resetMaxSpeed(): void;
@@ -59,6 +60,7 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
         score: me?.score ?? 0,
         zombieKills: me?.zombieKills ?? 0,
         zombieHits: game.zombieHits,
+        predictedZombieHits: game.predictedZombieHits,
         lastKiller: me?.lastKiller ?? '',
         stamina: game.stamina.value / STAMINA_MAX,
         exhausted: game.stamina.exhausted,
@@ -108,6 +110,14 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     },
     corrections() {
       return game.corrections;
+    },
+    async registerRaw(name, statsJson, glbUrl, generator, receipt) {
+      try {
+        await game.net.conn?.reducers.registerWeapon({ name, statsJson, glbUrl, generator, prompt: 'raw', receipt });
+        return 'accepted';
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
     },
     netDebug() {
       const now = game.net.clock.toServer(performance.now());

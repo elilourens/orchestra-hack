@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { freePort, publishLocal, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
+import { configureForgeKey, freePort, publishLocal, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
 import { repoRoot, runProc, startProc, stopProc, waitHttp } from './lib/procs.mjs';
 
 const { values: flags } = parseArgs({
@@ -62,10 +62,11 @@ try {
   });
   await waitReady(stdbPort);
   await publishLocal({ port: stdbPort, db: DB, modulePath: join(repoRoot, 'server'), clear: flags.clear });
-  console.log(`dev: SpacetimeDB on ws://127.0.0.1:${stdbPort}, module published as ${DB}`);
+  const receiptKey = await configureForgeKey({ port: stdbPort, db: DB });
+  console.log(`dev: SpacetimeDB on ws://127.0.0.1:${stdbPort}, module published as ${DB}, forge receipt key configured`);
 
   const forgePort = await pickPort(Number(process.env.FORGE_PORT ?? 8787));
-  const forgeEnv = { FORGE_PORT: String(forgePort), FORGE_HOST: '127.0.0.1' };
+  const forgeEnv = { FORGE_PORT: String(forgePort), FORGE_HOST: '127.0.0.1', FORGE_RECEIPT_KEY: receiptKey };
   if (flags.mock) forgeEnv.FORGE_MOCK = '1';
   const forge = startProc('forge', process.execPath, ['forge/src/main.ts'], { env: forgeEnv, onLine: prefixed('forge') });
   children.push(forge);

@@ -13,12 +13,12 @@ import {
   type Material,
   type Scene,
 } from 'three';
-import { ZOMBIE_CORPSE_MS, ZOMBIE_STATE_ATTACK, ZOMBIE_STATE_DEAD } from '@oh/shared';
+import { INTERP_DELAY_MS, ZOMBIE_CORPSE_MS, ZOMBIE_STATE_ATTACK, ZOMBIE_STATE_DEAD } from '@oh/shared';
 import type { Snapshot } from '../net/interp.ts';
 import type { ZombieView } from '../net/net.ts';
 
 export const HORDE_CAPACITY = 96;
-export const ZOMBIE_INTERP_MS = 160;
+export const ZOMBIE_INTERP_MS = INTERP_DELAY_MS;
 
 interface Part {
   mesh: InstancedMesh;

@@ -22,6 +22,7 @@ import {
   ZOMBIE_TICK_MS,
   hash01,
   isGameMode,
+  verifyReceipt,
   matchKey,
   modeHasPvp,
   modeHasZombies,
@@ -157,6 +158,15 @@ const match = table(
     key: t.string().unique(),
     mapId: t.string(),
     mode: t.string(),
+  },
+);
+
+const forgeKey = table(
+  { name: 'forge_key' },
+  {
+    id: t.u32().primaryKey(),
+    key: t.string(),
+    setter: t.identity(),
   },
 );
 
@@ -376,6 +386,7 @@ const spacetimedb = schema({
   projectile,
   projectileTimer,
   respawnTimer,
+  forgeKey,
   character,
   zombie,
   zombieBrain,
@@ -969,11 +980,28 @@ export const reload = spacetimedb.reducer(ctx => {
   ctx.db.combat.identity.update({ ...c, reloadUntil: nowUs(ctx) + msToUs(w.reloadMs) });
 });
 
+export const set_forge_key = spacetimedb.reducer({ key: t.string() }, (ctx, { key }) => {
+  if (key.length < 32 || key.length > 256) throw new SenderError('forge key must be 32 to 256 characters');
+  const cur = ctx.db.forgeKey.id.find(1);
+  if (cur && !cur.setter.isEqual(ctx.sender)) throw new SenderError('forge key is already set by another identity');
+  if (cur) ctx.db.forgeKey.id.update({ ...cur, key });
+  else ctx.db.forgeKey.insert({ id: 1, key, setter: ctx.sender });
+});
+
+function requireReceipt(ctx: Ctx, kind: 'weapon' | 'character', receipt: string, glbUrl: string, generator: string, payload: string): void {
+  const k = ctx.db.forgeKey.id.find(1);
+  if (!k) throw new SenderError('forge receipts are not configured on this server');
+  const verdict = verifyReceipt(k.key, receipt, { kind, owner: ctx.sender.toHexString(), glbUrl, generator, payload }, usToMs(nowUs(ctx)));
+  if (verdict !== 'ok') throw new SenderError(`forge receipt ${verdict}`);
+}
+
 export const register_weapon = spacetimedb.reducer(
-  { name: t.string(), statsJson: t.string(), glbUrl: t.string(), generator: t.string(), prompt: t.string() },
+  { name: t.string(), statsJson: t.string(), glbUrl: t.string(), generator: t.string(), prompt: t.string(), receipt: t.string() },
   (ctx, a) => {
     requirePlayer(ctx);
     if (a.statsJson.length > 8000) throw new SenderError('stats too large');
+    if (!validGlbUrl(a.glbUrl) || !a.glbUrl) throw new SenderError('bad glb url');
+    requireReceipt(ctx, 'weapon', a.receipt, a.glbUrl, a.generator, a.statsJson);
     let raw: unknown;
     try {
       raw = JSON.parse(a.statsJson);
@@ -1314,10 +1342,11 @@ export const set_character = spacetimedb.reducer({ glbUrl: t.string() }, (ctx, {
 const CHARACTERS_PER_OWNER = 30;
 
 export const register_character = spacetimedb.reducer(
-  { name: t.string(), glbUrl: t.string(), generator: t.string(), prompt: t.string(), equip: t.bool() },
+  { name: t.string(), glbUrl: t.string(), generator: t.string(), prompt: t.string(), equip: t.bool(), receipt: t.string() },
   (ctx, a) => {
     const p = requirePlayer(ctx);
     if (!a.glbUrl || !validCharacterUrl(a.glbUrl)) throw new SenderError('bad character url');
+    requireReceipt(ctx, 'character', a.receipt, a.glbUrl, a.generator, a.name);
     const mine: bigint[] = [];
     for (const c of ctx.db.character.owner.filter(ctx.sender)) mine.push(c.id);
     mine.sort((x, y) => (x < y ? -1 : 1));

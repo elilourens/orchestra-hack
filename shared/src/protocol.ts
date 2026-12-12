@@ -26,6 +26,7 @@ export interface GenerateRequest {
   generator?: GeneratorId;
   concept?: boolean;
   noCache?: boolean;
+  owner?: string;
 }
 
 export interface FitIssue {
@@ -64,6 +65,7 @@ export interface GenerateResult {
   conceptUsed: boolean;
   costUsd: number;
   ms: number;
+  receipt?: string;
 }
 
 export const FORGE_STAGES = ['accepted', 'cache', 'concept', 'script', 'blender', 'checks', 'render', 'judge', 'revise', 'optimize', 'fallback', 'done'] as const;
@@ -107,6 +109,7 @@ export interface CharacterRequest {
   prompt: string;
   generator?: GeneratorId;
   noCache?: boolean;
+  owner?: string;
 }
 
 export interface CharacterResult {
@@ -127,6 +130,7 @@ export interface CharacterResult {
   sockets: Record<string, [number, number, number]>;
   costUsd: number;
   ms: number;
+  receipt?: string;
 }
 
 export interface StarterAsset {
@@ -154,4 +158,21 @@ export function isGeneratorId(v: unknown): v is GeneratorId {
 
 export function normalizePrompt(p: string): string {
   return p.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
+export const FORGE_ASSET_ID_RE = /^[a-f0-9]{24}$/;
+export const FORGE_ASSET_URL_RE = /^\/api\/forge\/assets\/([a-f0-9]{24})\.glb$/;
+export const STARTER_ASSET_URL_RE = /^\/api\/forge\/starter\/(weapons|characters)\/([a-z0-9][a-z0-9-]{0,63})\.glb$/;
+
+export function forgeAssetUrl(id: string): string {
+  return `/api/forge/assets/${id}.glb`;
+}
+
+export function isForgeAssetUrl(url: string): boolean {
+  return FORGE_ASSET_URL_RE.test(url);
+}
+
+export function isStarterAssetUrl(url: string, kind: 'weapons' | 'characters'): boolean {
+  const m = STARTER_ASSET_URL_RE.exec(url);
+  return !!m && m[1] === kind;
 }

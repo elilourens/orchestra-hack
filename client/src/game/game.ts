@@ -35,6 +35,7 @@ import {
   eyeHeight,
   fireIntervalMs,
   headCenterY,
+  hitPlayer,
   pointInBox,
   presetWeapon,
   spreadDirection,
@@ -108,6 +109,7 @@ export interface ZombieState {
   state: number;
   pos: { x: number; y: number; z: number };
   dead: boolean;
+  visible: boolean;
 }
 
 const FRAME_SAMPLES = 600;
@@ -160,6 +162,7 @@ export class Game {
   hits = 0;
   kills = 0;
   zombieHits = 0;
+  predictedZombieHits = 0;
   zombieKillsLocal = 0;
   readonly stamina = newStamina();
   sprinting = false;
@@ -642,6 +645,7 @@ export class Game {
         if (t >= 0 && i < 3) this.fx.impact(eye.x + pd.x * d, eye.y + pd.y * d, eye.z + pd.z * d);
       }
     }
+    if (this.predictZombieHit(eye, dir, w.range)) this.predictedZombieHits++;
     this.viewmodel.fired();
     this.ammo--;
     if (this.ammo <= 0) this.reloadUntil = now + w.reloadMs;
@@ -757,9 +761,33 @@ export class Game {
     const pos = new Map(this.horde.positions.map(p => [p.id, p]));
     for (const z of this.net.matchZombies()) {
       const p = pos.get(z.id);
-      out.push({ id: z.id, hp: z.hp, maxHp: z.maxHp, state: z.state, pos: p ? { x: p.x, y: p.y, z: p.z } : { x: z.x, y: z.y, z: z.z }, dead: z.state === ZOMBIE_STATE_DEAD });
+      const zp = p ? { x: p.x, y: p.y, z: p.z } : { x: z.x, y: z.y, z: z.z };
+      out.push({ id: z.id, hp: z.hp, maxHp: z.maxHp, state: z.state, pos: zp, dead: z.state === ZOMBIE_STATE_DEAD, visible: this.canSee(zp.x, zp.y + 1.15, zp.z) });
     }
     return out;
+  }
+
+  private predictZombieHit(eye: V3, dir: V3, range: number): boolean {
+    if (!this.map) return false;
+    const wall = this.map.world.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, range);
+    const far = wall >= 0 ? wall : range;
+    for (const p of this.horde.positions) {
+      if (p.dead) continue;
+      const h = hitPlayer(eye, dir, far, p.x, p.y, p.z, false);
+      if (h) return true;
+    }
+    return false;
+  }
+
+  canSee(x: number, y: number, z: number): boolean {
+    if (!this.map) return false;
+    const ex = this.move.pos.x;
+    const ey = this.move.pos.y + eyeHeight(this.move.crouch);
+    const ez = this.move.pos.z;
+    const d = Math.hypot(x - ex, y - ey, z - ez);
+    if (d < 1e-3) return true;
+    const t = this.map.world.raycast(ex, ey, ez, (x - ex) / d, (y - ey) / d, (z - ez) / d, d);
+    return t < 0 || t >= d - 0.3;
   }
 
   aimAtZombie(id: string, zone: 'head' | 'body'): boolean {

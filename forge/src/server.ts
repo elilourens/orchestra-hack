@@ -153,6 +153,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     const request: GenerateRequest = { prompt: valid.prompt, noCache: valid.noCache };
     if (valid.generator) request.generator = valid.generator;
     if (valid.concept !== undefined) request.concept = valid.concept;
+    if (valid.owner) request.owner = valid.owner;
     return request;
   };
 
@@ -186,6 +187,7 @@ export function createForgeServer(o: ForgeServiceOptions): ForgeServer {
     const r = await readRequest(req);
     const request: CharacterRequest = { prompt: r.prompt, noCache: r.noCache === true };
     if (r.generator) request.generator = r.generator;
+    if (r.owner) request.owner = r.owner;
     await admit(res, async signal => {
       if (!stream) {
         sendJson(res, 200, await service.generateCharacter(request, undefined, signal));

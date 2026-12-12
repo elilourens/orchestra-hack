@@ -10,6 +10,7 @@ import RegisterCharacterReducer from "./register_character_reducer";
 import RegisterWeaponReducer from "./register_weapon_reducer";
 import ReloadReducer from "./reload_reducer";
 import SetCharacterReducer from "./set_character_reducer";
+import SetForgeKeyReducer from "./set_forge_key_reducer";
 import SetNameReducer from "./set_name_reducer";
 import UpdatePoseReducer from "./update_pose_reducer";
 import CharacterRow from "./character_table";
@@ -147,7 +148,7 @@ const tablesSchema = __schema({
         event: true,
     }, ZombieHitRow),
 });
-const reducersSchema = __reducers(__reducerSchema("equip_character", EquipCharacterReducer), __reducerSchema("equip_weapon", EquipWeaponReducer), __reducerSchema("fire", FireReducer), __reducerSchema("join_match", JoinMatchReducer), __reducerSchema("join_match_mode", JoinMatchModeReducer), __reducerSchema("leave_match", LeaveMatchReducer), __reducerSchema("redeploy", RedeployReducer), __reducerSchema("register_character", RegisterCharacterReducer), __reducerSchema("register_weapon", RegisterWeaponReducer), __reducerSchema("reload", ReloadReducer), __reducerSchema("set_character", SetCharacterReducer), __reducerSchema("set_name", SetNameReducer), __reducerSchema("update_pose", UpdatePoseReducer));
+const reducersSchema = __reducers(__reducerSchema("equip_character", EquipCharacterReducer), __reducerSchema("equip_weapon", EquipWeaponReducer), __reducerSchema("fire", FireReducer), __reducerSchema("join_match", JoinMatchReducer), __reducerSchema("join_match_mode", JoinMatchModeReducer), __reducerSchema("leave_match", LeaveMatchReducer), __reducerSchema("redeploy", RedeployReducer), __reducerSchema("register_character", RegisterCharacterReducer), __reducerSchema("register_weapon", RegisterWeaponReducer), __reducerSchema("reload", ReloadReducer), __reducerSchema("set_character", SetCharacterReducer), __reducerSchema("set_forge_key", SetForgeKeyReducer), __reducerSchema("set_name", SetNameReducer), __reducerSchema("update_pose", UpdatePoseReducer));
 const proceduresSchema = __procedures();
 const REMOTE_MODULE = {
     versionInfo: {

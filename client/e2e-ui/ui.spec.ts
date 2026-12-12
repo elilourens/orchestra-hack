@@ -11,7 +11,7 @@ test.describe('landing', () => {
   test('map and mode picks persist across a reload', async ({ page }) => {
     await landing(page);
     await expect(page.getByTestId('map-picker-corgi-horror')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByTestId('mode-picker-zombies')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('mode-picker-mixed')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('map-picker-corgi-cafe').click();
     await page.getByTestId('mode-picker-pvp').click();
     await expect(page.getByTestId('play-summary')).toHaveText('Corgi Cafe · PvP');

@@ -11,7 +11,10 @@ import {
   type GenerateResult,
   type GeneratorId,
   DEFAULT_GENERATOR,
+  RECEIPT_TTL_MS,
   clampWeapon,
+  forgeAssetUrl,
+  signReceipt,
   isGeneratorId,
   normalizePrompt,
   sanitizeName,
@@ -53,6 +56,7 @@ export interface ValidRequest {
   generator: GeneratorId | undefined;
   concept: boolean | undefined;
   noCache: boolean;
+  owner: string | undefined;
 }
 
 export type StatusCallback = (message: string, ev: ForgeStatusEvent) => void;
@@ -67,7 +71,8 @@ export function validateRequest(body: unknown): ValidRequest {
   if (b.generator !== undefined && !isGeneratorId(b.generator)) throw new ValidationError('unknown generator');
   if (b.concept !== undefined && typeof b.concept !== 'boolean') throw new ValidationError('concept must be a boolean');
   if (b.noCache !== undefined && typeof b.noCache !== 'boolean') throw new ValidationError('noCache must be a boolean');
-  return { prompt, generator: b.generator as GeneratorId | undefined, concept: b.concept as boolean | undefined, noCache: b.noCache === true };
+  if (b.owner !== undefined && (typeof b.owner !== 'string' || !/^[0-9a-fA-F]{64}$/.test(b.owner))) throw new ValidationError('owner must be a 64 character hex identity');
+  return { prompt, generator: b.generator as GeneratorId | undefined, concept: b.concept as boolean | undefined, noCache: b.noCache === true, owner: typeof b.owner === 'string' ? b.owner.toLowerCase() : undefined };
 }
 
 interface Outcome {
@@ -198,7 +203,7 @@ export class ForgeService {
       if (hit) {
         this.costs.record({ generator: hit.generator, model: 'cache', mode: hit.mode, usd: 0, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: true, ok: true });
         stage('cache', 'cache hit');
-        return { ...hit, prompt: v.prompt, requestedGenerator: requested, fallbackFrom: plan.skippedBefore, cached: true, ms: Date.now() - t0 };
+        return this.signWeapon({ ...hit, prompt: v.prompt, requestedGenerator: requested, fallbackFrom: plan.skippedBefore, cached: true, ms: Date.now() - t0 }, v.owner);
       }
       if (this.inflight.has(key)) stage('cache', 'joining an identical request in progress');
     }
@@ -217,7 +222,7 @@ export class ForgeService {
         mode: out.weapon.mode,
         cached: false,
         stats,
-        glbUrl: `/api/forge/assets/${id}.glb`,
+        glbUrl: forgeAssetUrl(id),
         statsUrl: `/api/forge/assets/${id}.json`,
         tris: out.weapon.tris,
         attach: out.weapon.attach,
@@ -230,7 +235,25 @@ export class ForgeService {
       stage('done', `done: ${out.generator} (${out.weapon.mode}), ${out.weapon.tris} tris`);
       return result;
     });
-    return { ...r, prompt: v.prompt, requestedGenerator: requested, ms: Date.now() - t0 };
+    return this.signWeapon({ ...r, prompt: v.prompt, requestedGenerator: requested, ms: Date.now() - t0 }, v.owner);
+  }
+
+  private receiptKey(): string {
+    return envStr(this.env, 'FORGE_RECEIPT_KEY', '');
+  }
+
+  private signWeapon(r: GenerateResult, owner: string | undefined): GenerateResult {
+    const key = this.receiptKey();
+    const { receipt: _old, ...rest } = r;
+    if (!key || !owner) return rest;
+    return { ...rest, receipt: signReceipt(key, { kind: 'weapon', owner, glbUrl: r.glbUrl, generator: r.generator, payload: JSON.stringify(r.stats) }, Date.now() + RECEIPT_TTL_MS) };
+  }
+
+  private signCharacter(r: CharacterResult, owner: string | undefined): CharacterResult {
+    const key = this.receiptKey();
+    const { receipt: _old, ...rest } = r;
+    if (!key || !owner) return rest;
+    return { ...rest, receipt: signReceipt(key, { kind: 'character', owner, glbUrl: r.glbUrl, generator: r.generator, payload: r.name }, Date.now() + RECEIPT_TTL_MS) };
   }
 
   async generateCharacter(req: CharacterRequest, onStatus?: StatusCallback, cancel?: AbortSignal): Promise<CharacterResult> {
@@ -247,7 +270,7 @@ export class ForgeService {
       if (hit) {
         this.costs.record({ generator: hit.generator, model: 'cache', mode: hit.mode, usd: 0, ms: Date.now() - t0, tokensIn: 0, tokensOut: 0, cached: true, ok: true });
         stage('cache', 'cache hit');
-        return { ...hit, prompt: v.prompt, requestedGenerator: requested, cached: true, ms: Date.now() - t0 };
+        return this.signCharacter({ ...hit, prompt: v.prompt, requestedGenerator: requested, cached: true, ms: Date.now() - t0 }, v.owner);
       }
     }
     const r = await this.dedupe(key, v.noCache, async () => {
@@ -269,7 +292,7 @@ export class ForgeService {
         fallbackFrom: [...plan.skippedBefore, ...out.fallbackFrom.filter(x => !plan.skippedBefore.includes(x))],
         mode: w.mode,
         cached: false,
-        glbUrl: `/api/forge/assets/${id}.glb`,
+        glbUrl: forgeAssetUrl(id),
         metaUrl: `/api/forge/assets/${id}.json`,
         tris: w.tris,
         height: meta.height,
@@ -282,6 +305,6 @@ export class ForgeService {
       stage('done', `done: ${out.generator} (${w.mode}), ${w.tris} tris`);
       return result;
     });
-    return { ...r, prompt: v.prompt, requestedGenerator: requested, ms: Date.now() - t0 };
+    return this.signCharacter({ ...r, prompt: v.prompt, requestedGenerator: requested, ms: Date.now() - t0 }, v.owner);
   }
 }

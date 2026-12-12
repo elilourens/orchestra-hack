@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type GenerateResult, type GeneratorId, normalizePrompt } from '@oh/shared';
+import { FORGE_ASSET_ID_RE, type GenerateResult, type GeneratorId, normalizePrompt } from '@oh/shared';
 
 export const CACHE_VERSION = 'forge-cache-v2';
 
@@ -14,7 +14,7 @@ export function assetId(glb: Uint8Array, statsJson: string): string {
   return createHash('sha256').update(glb).update(statsJson).digest('hex').slice(0, 24);
 }
 
-export const ASSET_ID_RE = /^[a-f0-9]{24}$/;
+export const ASSET_ID_RE = FORGE_ASSET_ID_RE;
 
 function atomicWrite(file: string, data: Uint8Array | string): void {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;

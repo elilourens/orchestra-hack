@@ -16,8 +16,9 @@ export function forgeLiveMode() {
   return '0';
 }
 
-export function forgeEnv(port) {
+export function forgeEnv(port, receiptKey = '') {
   return {
+    FORGE_RECEIPT_KEY: receiptKey,
     FORGE_MOCK: '1',
     FORGE_KIT_LIVE: forgeLiveMode(),
     FORGE_PORT: String(port),

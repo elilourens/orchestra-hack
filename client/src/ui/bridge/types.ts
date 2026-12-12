@@ -116,6 +116,7 @@ export interface ForgeRequest {
   prompt: string;
   generator?: GeneratorId;
   noCache?: boolean;
+  owner?: string;
 }
 
 export interface ForgeHandlers {

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync,
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
-import { freePort, publishLocal, sql, startLocal, waitReady, stopChild } from './lib/spacetime.mjs';
+import { configureForgeKey, freePort, publishLocal, sql, startLocal, waitReady, stopChild } from './lib/spacetime.mjs';
 import { repoRoot, runProc, startProc, stopProc, waitHttp } from './lib/procs.mjs';
 import { GL_MODE, forgeEnv, forgeLiveMode, glLabel, launchArgs } from './lib/e2e-common.mjs';
 
@@ -386,11 +386,12 @@ async function main() {
   await waitReady(stdbPort);
   log(`spacetime local on 127.0.0.1:${stdbPort}`);
   await publishLocal({ port: stdbPort, db: DB, modulePath: join(repoRoot, 'server'), clear: true });
+  const receiptKey = await configureForgeKey({ port: stdbPort, db: DB });
   step('module published to local SpacetimeDB', { port: stdbPort, db: DB });
 
   const forgePort = await freePort();
   const forge = startProc('forge', process.execPath, ['forge/src/main.ts'], {
-    env: forgeEnv(forgePort),
+    env: forgeEnv(forgePort, receiptKey),
     logFile: procLog,
   });
   procs.push(forge);
