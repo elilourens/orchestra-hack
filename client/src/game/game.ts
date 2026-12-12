@@ -131,13 +131,19 @@ export class Game {
   glbUrl: string | null = null;
   lastFireResult = '';
   onMapLoaded: ((m: LoadedMap) => void) | null = null;
+  private basePixelRatio = 1;
+  renderScale = 1;
+  private scaleAccMs = 0;
+  private scaleFrames = 0;
+  fixedScale: number | null = null;
 
   constructor(canvas: HTMLCanvasElement, net: Net, hudParent: HTMLElement, quality: 'low' | 'high') {
     this.canvas = canvas;
     this.net = net;
     this.quality = quality;
     this.renderer = new WebGLRenderer({ canvas, antialias: quality === 'high', powerPreference: 'high-performance', preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1));
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1);
+    this.renderer.setPixelRatio(this.basePixelRatio * this.renderScale);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.camera = new PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 400);
@@ -152,6 +158,27 @@ export class Game {
     net.onHit(h => this.onHit(h));
     net.onShot(s => this.onShot(s));
     this.bindInput();
+  }
+
+  setRenderScale(scale: number): void {
+    const next = Math.min(1, Math.max(0.4, Math.round(scale * 20) / 20));
+    if (next === this.renderScale) return;
+    this.renderScale = next;
+    this.renderer.setPixelRatio(this.basePixelRatio * next);
+    this.post?.setPixelRatio(this.basePixelRatio * next);
+    this.resize();
+  }
+
+  private adaptScale(ms: number): void {
+    if (this.fixedScale !== null) return;
+    this.scaleAccMs += ms;
+    this.scaleFrames++;
+    if (this.scaleAccMs < 1500) return;
+    const avg = this.scaleAccMs / this.scaleFrames;
+    this.scaleAccMs = 0;
+    this.scaleFrames = 0;
+    if (avg > 24) this.setRenderScale(this.renderScale - 0.15);
+    else if (avg < 13 && this.renderScale < 1) this.setRenderScale(this.renderScale + 0.05);
   }
 
   private resize(): void {
@@ -269,7 +296,8 @@ export class Game {
     const f = manifest.fog;
     this.scene.fog = f.type === 'exp2' ? new FogExp2(new Color(f.color), f.density) : f.type === 'linear' ? new Fog(new Color(f.color), f.near, f.far) : null;
     this.camera.near = manifest.camera.near;
-    this.camera.far = manifest.camera.far;
+    const fogReach = f.type === 'exp2' && f.density > 0 ? 2.4 / f.density : f.type === 'linear' ? f.far : Infinity;
+    this.camera.far = Math.max(20, Math.min(manifest.camera.far, fogReach));
     this.camera.fov = manifest.camera.fov;
     this.camera.updateProjectionMatrix();
     const usePost = this.quality === 'high';
@@ -288,6 +316,7 @@ export class Game {
     if (usePost) {
       const { PostChain } = await import('../render/post.ts');
       this.post = new PostChain(this.renderer, this.scene, this.camera, manifest.post, L, window.innerWidth, window.innerHeight);
+      this.post.setPixelRatio(this.basePixelRatio * this.renderScale);
     }
     this.spawned = false;
     this.lastSpawnSeq = -1;
@@ -636,7 +665,10 @@ export class Game {
   private tick(t: number): void {
     const rawMs = t - this.lastT;
     this.lastT = t;
-    if (rawMs > 0) this.recordFrame(rawMs);
+    if (rawMs > 0) {
+      this.recordFrame(rawMs);
+      if (this.map) this.adaptScale(rawMs);
+    }
     const dt = Math.min(0.1, Math.max(0, rawMs / 1000));
     this.time += dt;
     this.syncWeapon();
@@ -703,6 +735,8 @@ export class Game {
 
   private render(): void {
     const r = this.renderer;
+    r.info.autoReset = false;
+    r.info.reset();
     if (this.map) {
       if (this.post) this.post.render(this.time, this.hud.flash);
       else {
