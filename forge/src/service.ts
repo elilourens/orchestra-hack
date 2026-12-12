@@ -19,7 +19,7 @@ import {
 import { ForgeStore, assetId, cacheKey } from './cache.ts';
 import { generateConcept, conceptStatus } from './concept/index.ts';
 import { JsonlCostLog, costLogPath } from './costlog.ts';
-import { type ForgeEnv, envBool, envStr, isMock, scrubSecrets, stripControl } from './env.ts';
+import { type ForgeEnv, envBool, envInt, envStr, isMock, scrubSecrets, stripControl } from './env.ts';
 import { resolveBlender } from './bpy/blender.ts';
 import { bpyGenerator } from './generators/bpy.ts';
 import { img3dGenerator } from './generators/img3d.ts';
@@ -92,7 +92,7 @@ export class ForgeService {
     this.env = o.env;
     this.mock = isMock(o.env);
     this.generators = new Map((o.generators ?? defaultGenerators()).map(g => [g.id, g]));
-    this.store = new ForgeStore(o.cacheDir ?? envStr(o.env, 'FORGE_CACHE_DIR', join(FORGE_ROOT, '.forge-cache')));
+    this.store = new ForgeStore(o.cacheDir ?? envStr(o.env, 'FORGE_CACHE_DIR', join(FORGE_ROOT, '.forge-cache')), envInt(o.env, 'FORGE_ASSET_QUOTA_MB', 1024, 16, 1024 * 1024) * 1024 * 1024);
     this.costs = o.costs ?? new JsonlCostLog(costLogPath(o.env));
     this.log = o.log ?? (() => undefined);
     this.conceptFetch = o.conceptFetch;
@@ -160,8 +160,8 @@ export class ForgeService {
     return { log, stage };
   }
 
-  private async produce(kind: AssetKind, prompt: string, requested: GeneratorId, wantConcept: boolean, onStatus?: StatusCallback): Promise<Outcome> {
-    const signal = this.shutdown.signal;
+  private async produce(kind: AssetKind, prompt: string, requested: GeneratorId, wantConcept: boolean, onStatus?: StatusCallback, cancel?: AbortSignal): Promise<Outcome> {
+    const signal = cancel ? AbortSignal.any([this.shutdown.signal, cancel]) : this.shutdown.signal;
     const { log, stage } = this.emitter(prompt, onStatus);
     const out = await runWithFallback(prompt, {
       requested,
@@ -186,7 +186,7 @@ export class ForgeService {
     return p;
   }
 
-  async generate(req: GenerateRequest, onStatus?: StatusCallback): Promise<GenerateResult> {
+  async generate(req: GenerateRequest, onStatus?: StatusCallback, cancel?: AbortSignal): Promise<GenerateResult> {
     const v = validateRequest(req);
     const t0 = Date.now();
     const requested = v.generator ?? this.defaultGenerator('weapon');
@@ -203,7 +203,7 @@ export class ForgeService {
       if (this.inflight.has(key)) stage('cache', 'joining an identical request in progress');
     }
     const r = await this.dedupe(key, v.noCache, async () => {
-      const out = await this.produce('weapon', v.prompt, requested, plan.wantConcept, onStatus);
+      const out = await this.produce('weapon', v.prompt, requested, plan.wantConcept, onStatus, v.noCache ? cancel : undefined);
       const stats = clampWeapon(out.weapon.rawStats);
       const statsJson = JSON.stringify(stats, null, 2);
       const id = assetId(out.weapon.glb, statsJson);
@@ -233,7 +233,7 @@ export class ForgeService {
     return { ...r, prompt: v.prompt, requestedGenerator: requested, ms: Date.now() - t0 };
   }
 
-  async generateCharacter(req: CharacterRequest, onStatus?: StatusCallback): Promise<CharacterResult> {
+  async generateCharacter(req: CharacterRequest, onStatus?: StatusCallback, cancel?: AbortSignal): Promise<CharacterResult> {
     const v = validateRequest(req);
     const t0 = Date.now();
     const requested = v.generator ?? this.defaultGenerator('character');
@@ -251,7 +251,7 @@ export class ForgeService {
       }
     }
     const r = await this.dedupe(key, v.noCache, async () => {
-      const out = await this.produce('character', v.prompt, requested, false, onStatus);
+      const out = await this.produce('character', v.prompt, requested, false, onStatus, v.noCache ? cancel : undefined);
       const w = out.weapon;
       const name = sanitizeName(w.name, 'Survivor');
       const sockets = w.sockets ?? {};

@@ -11,4 +11,6 @@ export default __t.row({
     vy: __t.f32(),
     vz: __t.f32(),
     bornAt: __t.u64().name("born_at"),
+    travelled: __t.f32(),
+    statsJson: __t.string().name("stats_json"),
 });

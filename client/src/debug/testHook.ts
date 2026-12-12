@@ -1,11 +1,17 @@
-import type { GeneratorId } from '@oh/shared';
+import { STAMINA_MAX, type GameMode, type GeneratorId } from '@oh/shared';
 import type { Game } from '../game/game.ts';
 
 export interface TestHook {
   ready: boolean;
   errors: string[];
   state(): unknown;
-  join(mapId: string, spawnHint: number): Promise<boolean>;
+  join(mapId: string, spawnHint: number, mode?: GameMode): Promise<boolean>;
+  redeploy(spawnHint: number): Promise<{ ok: boolean; reason: string }>;
+  corrections(): number;
+  netDebug(): unknown;
+  aimAtZombie(zombieId: string, zone: 'head' | 'body'): boolean;
+  zombies(): unknown[];
+  resetMaxSpeed(): void;
   setKey(code: string, down: boolean): void;
   look(yaw: number, pitch: number): void;
   aimAt(playerId: string, zone: 'head' | 'body'): boolean;
@@ -13,6 +19,7 @@ export interface TestHook {
   reload(): void;
   showScoreboard(v: boolean): void;
   forge(prompt: string, generator?: GeneratorId): Promise<unknown>;
+  forgeCharacter(prompt: string, generator?: GeneratorId): Promise<unknown>;
   equip(weaponId: string): Promise<boolean>;
   weapons(): unknown[];
   frameStats(): unknown;
@@ -48,6 +55,21 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
         scoreboardVisible: game.hud.boardShown,
         killFeed: game.hud.feedTexts,
         hits: game.hits,
+        mode: game.net.mode,
+        score: me?.score ?? 0,
+        zombieKills: me?.zombieKills ?? 0,
+        zombieHits: game.zombieHits,
+        lastKiller: me?.lastKiller ?? '',
+        stamina: game.stamina.value / STAMINA_MAX,
+        exhausted: game.stamina.exhausted,
+        sprinting: game.sprinting,
+        grounded: game.move.grounded,
+        crouch: game.move.crouch,
+        maxSpeedSeen: game.maxSpeedSeen,
+        wave: game.net.wave ?? null,
+        waveText: game.hud.waveText,
+        zombieCount: game.horde.visible,
+        characterUrl: me?.characterUrl ?? '',
         fps: game.fps,
         renderScale: game.renderScale,
         rtt: game.net.rtt,
@@ -57,8 +79,8 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
         render: { calls: game.renderer.info.render.calls, triangles: game.renderer.info.render.triangles, programs: game.renderer.info.programs?.length ?? 0, geometries: game.renderer.info.memory.geometries, textures: game.renderer.info.memory.textures },
       };
     },
-    async join(mapId, spawnHint) {
-      await game.enter(mapId, spawnHint);
+    async join(mapId, spawnHint, mode) {
+      await game.enter(mapId, spawnHint, undefined, mode ?? game.mode);
       return !!game.net.me?.alive;
     },
     setKey(code, down) {
@@ -69,6 +91,36 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     },
     aimAt(id, zone) {
       return game.aimAt(id, zone);
+    },
+    async redeploy(spawnHint) {
+      const before = game.net.localPose?.spawnSeq ?? -1;
+      try {
+        await game.net.redeploy(spawnHint);
+      } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      }
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline) {
+        if ((game.net.localPose?.spawnSeq ?? -1) !== before) return { ok: true, reason: '' };
+        await new Promise(r => setTimeout(r, 30));
+      }
+      return { ok: false, reason: 'no respawn pose' };
+    },
+    corrections() {
+      return game.corrections;
+    },
+    netDebug() {
+      const now = game.net.clock.toServer(performance.now());
+      return [...game.net.remotes.entries()].map(([id, b]) => ({ id: id.slice(0, 8), size: b.size, latest: b.latest(), now }));
+    },
+    aimAtZombie(id, zone) {
+      return game.aimAtZombie(id, zone);
+    },
+    zombies() {
+      return game.zombieStates();
+    },
+    resetMaxSpeed() {
+      game.maxSpeedSeen = 0;
     },
     fire() {
       return game.fireOnce();
@@ -82,6 +134,10 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     async forge(prompt, generator) {
       const { forgeAndEquip } = await import('../forge/forgeClient.ts');
       return forgeAndEquip(game, forgeBase, prompt, generator);
+    },
+    async forgeCharacter(prompt, generator) {
+      const { forgeAndWearCharacter } = await import('../forge/forgeClient.ts');
+      return forgeAndWearCharacter(game, forgeBase, prompt, generator);
     },
     async equip(weaponId) {
       await game.net.equipWeapon(BigInt(weaponId));

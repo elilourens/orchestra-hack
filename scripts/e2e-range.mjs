@@ -270,7 +270,7 @@ async function main() {
   await shot(page, 'ttk-readout');
 
   await rg(page, 'rg => rg.zombie(true)');
-  assert(await rg(page, 'rg => rg.setZombieTier("walker")'), 'zombie tier set');
+  assert(await rg(page, 'rg => rg.setZombieTier("wave1")'), 'zombie tier set');
   const z0 = (await rg(page, 'rg => rg.state()')).targets.find(t => t.kind === 'zombie');
   await sleep(1500);
   const z1 = (await rg(page, 'rg => rg.state()')).targets.find(t => t.kind === 'zombie');

@@ -1,4 +1,11 @@
 import {
+  CROUCH_SPEED,
+  STAMINA_DRAIN_PER_S,
+  STAMINA_MAX,
+  STAMINA_REGEN_DELAY_MS,
+  STAMINA_REGEN_PER_S,
+  STAMINA_SERVER_SLACK,
+  WALK_SPEED,
   FIRE_RATE_TOLERANCE,
   GRAVITY,
   HIT_ZONE_HEAD,
@@ -23,7 +30,9 @@ import {
   segmentBlocked,
   splashDamage,
   spreadDirection,
+  cellKey,
   type Box,
+  type NavGrid,
   type PoseSample,
   type ServerMap,
   type Teleport,
@@ -109,9 +118,58 @@ export function eyeOf(p: Pos, crouch: boolean): Pos {
   return { x: p.x, y: p.y + eyeHeight(crouch), z: p.z };
 }
 
+export const MIN_REWIND_MS = 40;
+
 export function rewindTime(nowMs: number, viewDelayMs: number): number {
-  const d = Math.min(Math.max(Number.isFinite(viewDelayMs) ? viewDelayMs : 0, 0), MAX_REWIND_MS);
+  const d = Math.min(Math.max(Number.isFinite(viewDelayMs) ? viewDelayMs : 0, MIN_REWIND_MS), MAX_REWIND_MS);
   return nowMs - d;
+}
+
+export function shotSeed(identityHex: string, shotsFired: number): number {
+  let h = 2166136261;
+  for (let i = 0; i < identityHex.length; i++) h = Math.imul(h ^ identityHex.charCodeAt(i), 16777619) >>> 0;
+  return (Math.imul(h ^ (shotsFired >>> 0), 2654435761) >>> 0) & 0x7fffffff;
+}
+
+export const SWEEP_HEIGHTS = [0.55, 1.1] as const;
+
+export function sweepBlocked(map: Pick<ServerMap, 'occluders'>, prev: Pos, next: Pos): boolean {
+  const dx = next.x - prev.x;
+  const dz = next.z - prev.z;
+  for (const h of SWEEP_HEIGHTS) {
+    const o = { x: prev.x, y: prev.y + h, z: prev.z };
+    const d = { x: dx, y: next.y - prev.y, z: dz };
+    const len = Math.hypot(d.x, d.y, d.z);
+    if (len < 1e-4) return false;
+    d.x /= len;
+    d.y /= len;
+    d.z /= len;
+    if (segmentBlocked(o, d, len, map.occluders, OCCLUDER_SHRINK)) return true;
+  }
+  return false;
+}
+
+export const MAX_ELEVATED_MS = 1500;
+export const MAX_FLOOR_CLEARANCE = 2.4;
+
+export function trackElevation(nav: NavGrid | null, p: Pos, elevatedMs: number, dtMs: number): number {
+  if (!nav) return 0;
+  const cx = Math.round(p.x / nav.cell);
+  const cz = Math.round(p.z / nav.cell);
+  let floor = -Infinity;
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      const list = nav.index.get(cellKey(cx + dx, cz + dz));
+      if (!list) continue;
+      for (const i of list) {
+        const y = nav.y[i]!;
+        if (y <= p.y + 0.3 && y > floor) floor = y;
+      }
+    }
+  }
+  if (floor === -Infinity) return 0;
+  if (p.y - floor <= MAX_FLOOR_CLEARANCE) return 0;
+  return elevatedMs + Math.min(Math.max(dtMs, 0), 1000);
 }
 
 export function effectiveRange(w: Pick<WeaponStats, 'range'>, maxDist: number): number {
@@ -256,7 +314,7 @@ export function stepProjectile(
   return { kind: 'fly', x: nx, y: ny, z: nz };
 }
 
-export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, at: Pos, players: readonly LivePose[], exclude: string | null): { id: string; damage: number }[] {
+export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, at: Pos, players: readonly LivePose[], exclude: string | null, occluders: readonly Box[] = []): { id: string; damage: number }[] {
   const out: { id: string; damage: number }[] = [];
   if (w.splashRadius <= 0) return out;
   for (const pl of players) {
@@ -264,7 +322,12 @@ export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, a
     const cy = pl.y + (pl.crouch ? 0.6 : 0.9);
     const dist = Math.hypot(pl.x - at.x, cy - at.y, pl.z - at.z);
     const dmg = splashDamage(w, dist);
-    if (dmg > 0) out.push({ id: pl.id, damage: dmg });
+    if (dmg <= 0) continue;
+    if (dist > 1e-3 && occluders.length > 0) {
+      const d = { x: (pl.x - at.x) / dist, y: (cy - at.y) / dist, z: (pl.z - at.z) / dist };
+      if (segmentBlocked(at, d, dist, occluders, OCCLUDER_SHRINK)) continue;
+    }
+    out.push({ id: pl.id, damage: dmg });
   }
   return out;
 }
@@ -282,7 +345,56 @@ export function sanitizePlayerName(v: string, fallback: string): string {
 }
 
 const GLB_URL_RE = /^\/api\/forge\/assets\/[A-Za-z0-9_-]{1,80}\.glb$/;
+const STARTER_WEAPON_RE = /^\/api\/forge\/starter\/weapons\/[a-z0-9-]{1,64}\.glb$/;
+const CHARACTER_URL_RE = /^\/api\/forge\/(assets\/[A-Za-z0-9_-]{1,80}|starter\/characters\/[a-z0-9-]{1,64})\.glb$/;
+
+export function validCharacterUrl(url: string): boolean {
+  return url === '' || CHARACTER_URL_RE.test(url);
+}
 
 export function validGlbUrl(url: string): boolean {
-  return url === '' || GLB_URL_RE.test(url);
+  return url === '' || GLB_URL_RE.test(url) || STARTER_WEAPON_RE.test(url);
+}
+
+export interface MoveWindow {
+  stamina: number;
+  sinceDrainMs: number;
+  winDist: number;
+  winMs: number;
+  crouchMs: number;
+}
+
+export const MOVE_WINDOW_MS = 500;
+
+export function newMoveWindow(): MoveWindow {
+  return { stamina: STAMINA_MAX, sinceDrainMs: STAMINA_REGEN_DELAY_MS, winDist: 0, winMs: 0, crouchMs: 0 };
+}
+
+export function speedLimit(w: Pick<MoveWindow, 'stamina' | 'crouchMs' | 'winMs'>): number {
+  if (w.winMs > 0 && w.crouchMs >= w.winMs) return CROUCH_SPEED * MAX_MOVE_MULT;
+  if (w.stamina > -STAMINA_SERVER_SLACK) return SPRINT_SPEED * MAX_MOVE_MULT;
+  return WALK_SPEED * MAX_MOVE_MULT;
+}
+
+export function trackMove(w: MoveWindow, horiz: number, dtMs: number, crouch: boolean, grounded: boolean): { verdict: 'ok' | 'too_fast'; speed: number; limit: number; closed: boolean } {
+  const dt = Math.min(Math.max(dtMs, 0), 1000);
+  w.winDist += Math.max(0, horiz);
+  w.winMs += dt;
+  w.crouchMs = crouch && grounded ? w.crouchMs + dt : 0;
+  if (w.winMs < MOVE_WINDOW_MS) return { verdict: 'ok', speed: 0, limit: 0, closed: false };
+  const secs = w.winMs / 1000;
+  const speed = w.winDist / secs;
+  const limit = speedLimit(w);
+  const sprinting = speed > WALK_SPEED * MAX_MOVE_MULT * 1.08;
+  if (sprinting) {
+    w.stamina = Math.max(-STAMINA_SERVER_SLACK * 2, w.stamina - STAMINA_DRAIN_PER_S * secs);
+    w.sinceDrainMs = 0;
+  } else {
+    w.sinceDrainMs += w.winMs;
+    if (w.sinceDrainMs >= STAMINA_REGEN_DELAY_MS) w.stamina = Math.min(STAMINA_MAX, w.stamina + STAMINA_REGEN_PER_S * secs);
+  }
+  const verdict = speed > limit * 1.2 + 0.6 ? 'too_fast' : 'ok';
+  w.winDist = 0;
+  w.winMs = 0;
+  return { verdict, speed, limit, closed: true };
 }

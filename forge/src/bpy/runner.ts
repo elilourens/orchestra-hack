@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AssetKind } from '@oh/shared';
 import { type ForgeEnv, envInt } from '../env.ts';
-import { type SandboxMode, DRIVER_PY, KIT_PY, RENDER_PY, blenderSemaphore, makeWorkDir, runBlender, sandboxMode } from './blender.ts';
+import { type BlenderLimits, type SandboxMode, DRIVER_PY, KIT_PY, RENDER_PY, blenderSemaphore, hasPrlimit, makeWorkDir, runBlender, sandboxMode, sandboxRefusal } from './blender.ts';
 import type { RenderImage } from './judge.ts';
 
 export interface DriverResult {
@@ -57,8 +57,13 @@ export function blenderRunner(bin: string, env: ForgeEnv, sandbox: SandboxMode =
   const size = envInt(env, 'FORGE_BPY_RENDER_SIZE', 384, 128, 1024);
   const samples = envInt(env, 'FORGE_BPY_RENDER_SAMPLES', 24, 4, 256);
   const sem = blenderSemaphore(env);
+  const limits: BlenderLimits | null = hasPrlimit() ? { memMb: envInt(env, 'FORGE_BPY_MEM_MB', 8192, 512, 65536), cpuS: Math.ceil(timeoutMs / 1000) * Math.max(1, threads), fileMb: envInt(env, 'FORGE_BPY_FILE_MB', 64, 1, 1024) } : null;
+  const maxOut = envInt(env, 'FORGE_BPY_MAX_OUTPUT_MB', 16, 1, 256) * 1024 * 1024;
+  const refusal = sandboxRefusal(env, sandbox);
+  const readBounded = (f: string): Uint8Array | null => (statSync(f).size <= maxOut ? new Uint8Array(readFileSync(f)) : null);
   return {
     build(code, kind, signal) {
+      if (refusal) return Promise.resolve({ ok: false, error: refusal, traceback: '', glb: null, result: null, ms: 0 });
       return sem.run(async () => {
         const wd = makeWorkDir(env);
         try {
@@ -67,30 +72,34 @@ export function blenderRunner(bin: string, env: ForgeEnv, sandbox: SandboxMode =
           const lim = TRI_LIMITS[kind];
           const job = { script: join(wd.dir, 'script.py'), out, kit: KIT_PY, kind, threads, triMax: lim.max, triTarget: lim.target, texColor: 512, texAux: 256 };
           writeFileSync(join(wd.dir, 'job.json'), JSON.stringify(job));
-          const run = await runBlender({ bin, script: DRIVER_PY, args: [join(wd.dir, 'job.json')], cwd: wd.dir, timeoutMs, signal, sandbox, threads });
+          const run = await runBlender({ bin, script: DRIVER_PY, args: [join(wd.dir, 'job.json')], cwd: wd.dir, timeoutMs, signal, sandbox, threads, limits });
           const rp = join(out, 'result.json');
           if (run.timedOut) return { ok: false, error: `timeout: the script took longer than ${Math.round(timeoutMs / 1000)} s in Blender`, traceback: '', glb: null, result: null, ms: run.ms };
           const result = existsSync(rp) ? parseDriverResult(readFileSync(rp, 'utf8')) : null;
           if (!result) return { ok: false, error: 'Blender crashed before writing a result', traceback: run.log.slice(-3000), glb: null, result: null, ms: run.ms };
           const gp = join(out, 'model.glb');
           if (!result.ok || !existsSync(gp)) return { ok: false, error: result.error ?? 'export failed', traceback: result.traceback ?? '', glb: null, result, ms: run.ms };
-          return { ok: true, error: '', traceback: '', glb: new Uint8Array(readFileSync(gp)), result, ms: run.ms };
+          const glb = readBounded(gp);
+          if (!glb) return { ok: false, error: `model.glb is larger than ${maxOut} bytes`, traceback: '', glb: null, result, ms: run.ms };
+          return { ok: true, error: '', traceback: '', glb, result, ms: run.ms };
         } finally {
           wd.cleanup();
         }
       });
     },
     render(glb, views, signal) {
+      if (refusal) return Promise.resolve([]);
       return sem.run(async () => {
         const wd = makeWorkDir(env);
         try {
           const gp = join(wd.dir, 'model.glb');
           writeFileSync(gp, glb);
-          await runBlender({ bin, script: RENDER_PY, args: [gp, wd.dir, String(size), String(threads), views.join(','), String(samples)], cwd: wd.dir, timeoutMs, signal, sandbox, threads });
+          await runBlender({ bin, script: RENDER_PY, args: [gp, wd.dir, String(size), String(threads), views.join(','), String(samples)], cwd: wd.dir, timeoutMs, signal, sandbox, threads, limits });
           const out: RenderImage[] = [];
           for (const v of views) {
             const f = join(wd.dir, `${v}.jpg`);
-            if (existsSync(f)) out.push({ view: v, mime: 'image/jpeg', data: new Uint8Array(readFileSync(f)) });
+            const data = existsSync(f) ? readBounded(f) : null;
+            if (data) out.push({ view: v, mime: 'image/jpeg', data });
           }
           return out;
         } finally {

@@ -3,7 +3,7 @@ import { BODY_RADIUS, HEAD_RADIUS, ZOMBIE_TIERS, headCenterY } from '@oh/shared'
 import type { TargetPose } from './ballistics.ts';
 
 export type TargetKind = 'static' | 'rail' | 'zombie';
-export type ZombieTier = (typeof ZOMBIE_TIERS)[number]['id'];
+export type ZombieTier = string;
 
 export interface TargetSpec {
   id: string;
@@ -24,7 +24,6 @@ export interface KillRecord {
   at: number;
 }
 
-const ZOMBIE_SPEED: Record<ZombieTier, number> = { walker: 1.3, brute: 1.05, tank: 0.8 };
 const RESPAWN_S = 1.2;
 const REACH = 1.6;
 
@@ -44,7 +43,8 @@ export class Target {
   hp: number;
   alive = true;
   enabled = true;
-  tier: ZombieTier = 'brute';
+  tier: ZombieTier = ZOMBIE_TIERS[0]!.id;
+  speed = ZOMBIE_TIERS[0]!.speed;
   private respawnIn = 0;
   private readonly baseX: number;
   private readonly baseZ: number;
@@ -119,8 +119,9 @@ export class Target {
 
   setTier(tier: ZombieTier): void {
     this.tier = tier;
-    const t = ZOMBIE_TIERS.find(z => z.id === tier) ?? ZOMBIE_TIERS[1];
+    const t = ZOMBIE_TIERS.find(z => z.id === tier) ?? ZOMBIE_TIERS[0]!;
     this.maxHp = t.hp;
+    this.speed = t.speed;
     this.reset();
   }
 
@@ -190,7 +191,7 @@ export class Target {
         this.reached++;
         this.reset();
       } else {
-        const v = ZOMBIE_SPEED[this.tier] * dt;
+        const v = this.speed * dt;
         this.pose.x += (dx / d) * v;
         this.pose.z += (dz / d) * v;
         this.group.rotation.y = Math.atan2(-dx, -dz);

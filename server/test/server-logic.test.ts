@@ -7,6 +7,7 @@ import {
   maxHorizontalStep,
   resolveHitscan,
   rewindTime,
+  MIN_REWIND_MS,
   sanitizePlayerName,
   splashTargets,
   stepProjectile,
@@ -26,6 +27,8 @@ const map: ServerMap = {
   bounds: { min: [-50, -10, -50], max: [50, 20, 50] },
   killZ: -8,
   occluders: [{ min: [-2, 0, -6], max: [2, 3, -5] }],
+  zombieSpawns: [],
+  nav: null,
 };
 
 const p = (x: number, y: number, z: number) => ({ x, y, z });
@@ -109,7 +112,7 @@ describe('hitscan resolution', () => {
     const atNow = resolveHitscan(w, p(0, 1.0, 10), p(0, 0, -1), 100, 1, [{ id: 'b', history }], rewindTime(now, 0), []);
     expect(atNow).toHaveLength(0);
     expect(rewindTime(now, 99999)).toBe(now - MAX_REWIND_MS);
-    expect(rewindTime(now, -5)).toBe(now);
+    expect(rewindTime(now, -5)).toBe(now - MIN_REWIND_MS);
   });
 
   it('aggregates shotgun pellets per victim', () => {

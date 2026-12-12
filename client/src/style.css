@@ -39,6 +39,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 .hp-num[data-band='lo'] { color: var(--hp-lo); }
 .hp-track { height: 8px; background: rgba(255, 255, 255, 0.12); margin-top: 6px; }
 .hp-bar { height: 100%; background: var(--hp-hi); transform-origin: left; }
+.stamina-track { height: 4px; background: rgba(255, 255, 255, 0.1); margin-top: 5px; }
+.stamina-bar { height: 100%; background: #e8d48a; transform-origin: left; }
+.stamina-track[data-exhausted='1'] .stamina-bar { background: var(--hp-lo); }
+.wave { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); padding: 4px 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: #ffb3a0; }
 .ammo-box { position: absolute; right: 32px; bottom: 32px; min-width: 220px; padding: 10px 14px; text-align: right; }
 .weapon-name { font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; }
 .ammo-num { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -55,6 +59,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 .sb-table tr.me td { color: var(--accent); }
 .sb-table tr.dead td { opacity: 0.55; }
 .death { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(20, 0, 4, 0.55); }
+.disconnect-retry { margin-top: 18px; padding: 8px 20px; font: inherit; font-weight: 700; background: #e8d48a; color: #1a0f0a; border: 0; cursor: pointer; }
 .death-title { font-size: 56px; font-weight: 800; color: var(--hp-lo); letter-spacing: 0.06em; }
 .death-sub { font-size: 18px; color: var(--fg); margin-top: 8px; }
 .dmg-flash { position: absolute; inset: 0; box-shadow: inset 0 0 160px rgba(255, 30, 40, 0.9); opacity: 0; }

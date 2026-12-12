@@ -34,7 +34,20 @@ function collectMaps(dir) {
       errors.push(`${id}: missing ${r.manifest.glb}`);
       continue;
     }
-    maps[id] = toServerMap(r.manifest);
+    const navPath = join(dir, id, 'nav.json');
+    let nav = null;
+    if (existsSync(navPath)) {
+      try {
+        const j = JSON.parse(readFileSync(navPath, 'utf8'));
+        if (typeof j.cell === 'number' && typeof j.count === 'number' && typeof j.data === 'string') nav = { cell: j.cell, count: j.count, data: j.data };
+        else errors.push(`${id}: nav.json is malformed`);
+      } catch (e) {
+        errors.push(`${id}: nav.json ${e.message}`);
+      }
+    } else {
+      console.warn(`sync-maps: ${id} has no nav.json (zombies disabled there; run pnpm maps:nav ${id})`);
+    }
+    maps[id] = toServerMap(r.manifest, nav);
   }
   return { maps, errors };
 }

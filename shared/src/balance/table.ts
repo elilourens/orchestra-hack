@@ -1,4 +1,5 @@
 import type { StatBounds, WeaponClass, WeaponStats } from '../weapon.ts';
+import { waveSpec } from '../zombies.ts';
 
 export const ARCHETYPES = ['pistol', 'smg', 'rifle', 'heavy', 'shotgun', 'sniper', 'crossbow', 'launcher', 'energy'] as const;
 export type Archetype = (typeof ARCHETYPES)[number];
@@ -44,11 +45,19 @@ export const TTK_FLOOR = 0.15;
 export const ONE_SHOT_BODY_HP = 100;
 export const HEAD_SHOT_CAP = 99.5;
 
-export const ZOMBIE_TIERS = [
-  { id: 'walker', hp: 60 },
-  { id: 'brute', hp: 150 },
-  { id: 'tank', hp: 400 },
-] as const;
+export interface ZombieTierSpec {
+  id: string;
+  wave: number;
+  hp: number;
+  speed: number;
+}
+
+export const ZOMBIE_TIER_WAVES = [1, 5, 10, 20] as const;
+
+export const ZOMBIE_TIERS: readonly ZombieTierSpec[] = ZOMBIE_TIER_WAVES.map(wave => {
+  const s = waveSpec(wave, 1);
+  return { id: `wave${wave}`, wave, hp: s.hp, speed: s.speed };
+});
 
 export const SIM_RANGES = [5, 10, 25, 50] as const;
 

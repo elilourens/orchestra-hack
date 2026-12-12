@@ -1,4 +1,5 @@
 import type { Box } from './hit.ts';
+import type { NavData } from './nav.ts';
 
 export type Vec3T = [number, number, number];
 
@@ -87,6 +88,7 @@ export interface MapManifest {
   dressing: DressingRef[];
   hidePrefixes: string[];
   camera: { near: number; far: number; fov: number };
+  zombieSpawns: Vec3T[];
 }
 
 export interface ServerMap {
@@ -97,6 +99,8 @@ export interface ServerMap {
   bounds: Box;
   killZ: number;
   occluders: Box[];
+  zombieSpawns: Vec3T[];
+  nav: NavData | null;
 }
 
 export type ValidationResult = { ok: true; manifest: MapManifest } | { ok: false; errors: string[] };
@@ -348,6 +352,13 @@ export function validateMapManifest(input: unknown): ValidationResult {
     if (p.y <= killZ) c.fail(`spawns[${i}]`, 'below killZ');
   }
   const occluders = c.optArr(o.occluders, 'occluders').map((b, i) => c.box(b, `occluders[${i}]`));
+  const zombieSpawns = c.optArr(o.zombieSpawns, 'zombieSpawns').map((v, i) => c.vec3(v, `zombieSpawns[${i}]`));
+  for (let i = 0; i < zombieSpawns.length; i++) {
+    const p = zombieSpawns[i]!;
+    if (p[0] < bounds.min[0] || p[0] > bounds.max[0] || p[1] < bounds.min[1] || p[1] > bounds.max[1] || p[2] < bounds.min[2] || p[2] > bounds.max[2]) {
+      c.fail(`zombieSpawns[${i}]`, 'outside bounds');
+    }
+  }
 
   const dressing = c.optArr(o.dressing, 'dressing').map((d, i) => {
     const dobj = c.obj(d, `dressing[${i}]`);
@@ -392,11 +403,12 @@ export function validateMapManifest(input: unknown): ValidationResult {
       dressing,
       hidePrefixes: c.strList(o.hidePrefixes, 'hidePrefixes'),
       camera,
+      zombieSpawns,
     },
   };
 }
 
-export function toServerMap(m: MapManifest): ServerMap {
+export function toServerMap(m: MapManifest, nav: NavData | null = null): ServerMap {
   return {
     id: m.id,
     name: m.name,
@@ -405,6 +417,8 @@ export function toServerMap(m: MapManifest): ServerMap {
     bounds: m.bounds,
     killZ: m.killZ,
     occluders: m.occluders,
+    zombieSpawns: m.zombieSpawns,
+    nav,
   };
 }
 

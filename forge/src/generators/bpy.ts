@@ -4,7 +4,7 @@ import { classifyPrompt, deriveStats } from '../classify.ts';
 import { type ForgeEnv, envInt, envStr } from '../env.ts';
 import { DEFAULT_ANTHROPIC_BASE_URL } from '../kit/index.ts';
 import { loggedSpend } from '../costlog.ts';
-import { resolveBlender } from '../bpy/blender.ts';
+import { resolveBlender, sandboxRefusal } from '../bpy/blender.ts';
 import { type LlmClient, anthropicClient } from '../bpy/llm.ts';
 import { type PipelineDeps, bpyConfig, runBpyPipeline } from '../bpy/pipeline.ts';
 import { type BlenderRunner, blenderRunner } from '../bpy/runner.ts';
@@ -81,6 +81,8 @@ export function createBpyGenerator(o: BpyGeneratorOptions = {}): WeaponGenerator
       if (mock) return { id: 'bpy', available: true, mode: 'mock', reason: 'starter-library GLB (FORGE_MOCK=1)' };
       if (envStr(env, 'FORGE_BPY', 'auto').toLowerCase() === 'off') return { id: 'bpy', available: false, mode: 'off', reason: 'FORGE_BPY=off' };
       if (!hasBlender(env)) return { id: 'bpy', available: false, mode: 'off', reason: 'Blender not found (set BLENDER_BIN)' };
+      const refusal = o.blender ? null : sandboxRefusal(env);
+      if (refusal) return { id: 'bpy', available: false, mode: 'off', reason: refusal };
       if (!env.keys.anthropic && !o.llm) return { id: 'bpy', available: false, mode: 'off', reason: 'no ANTHROPIC_API_KEY in forge.env' };
       return { id: 'bpy', available: true, mode: 'live', reason: `Blender + ${bpyConfig(env).model}` };
     },

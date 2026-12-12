@@ -62,7 +62,7 @@ const TARGETS: TargetSpec[] = [
   { id: 't50', kind: 'static', label: 'Dummy 50 m', x: STATIC_X, z: -50, hp: MAX_HP },
   { id: 'rail18', kind: 'rail', label: 'Rail 18 m', x: RAIL_X, z: RANGE_RAILS_Z[0], hp: MAX_HP, railAmp: RAIL_AMP, railSpeed: 2.4 },
   { id: 'rail35', kind: 'rail', label: 'Rail 35 m', x: RAIL_X, z: RANGE_RAILS_Z[1], hp: MAX_HP, railAmp: RAIL_AMP, railSpeed: 3.2 },
-  { id: 'zombie', kind: 'zombie', label: 'Dummy zombie', x: ZOMBIE_SPAWN.x, z: ZOMBIE_SPAWN.z, hp: 150 },
+  { id: 'zombie', kind: 'zombie', label: 'Dummy zombie', x: ZOMBIE_SPAWN.x, z: ZOMBIE_SPAWN.z, hp: ZOMBIE_TIERS[0]!.hp },
 ];
 
 function fmtS(v: number): string {
@@ -132,7 +132,7 @@ export class RangeApp {
     this.world = buildRangeWorld(this.scene);
     for (const spec of TARGETS) {
       const t = new Target(spec);
-      if (t.kind === 'zombie') t.setTier('brute');
+      if (t.kind === 'zombie') t.setTier(ZOMBIE_TIERS[0]!.id);
       this.targets.push(t);
       this.scene.add(t.group);
     }
@@ -263,7 +263,7 @@ export class RangeApp {
     if (w.fireMode === 'projectile') lines.push({ label: 'Projectile', value: `${w.projectileSpeed.toFixed(0)} m/s${w.splashRadius > 0 ? ` · splash ${w.splashRadius} m` : ''}` });
     lines.push({ label: 'TTK 10/25/50', value: `${at(10).ttk.toFixed(2)} / ${at(25).ttk.toFixed(2)} / ${Number.isFinite(at(50).ttk) ? at(50).ttk.toFixed(2) : '-'} s` });
     lines.push({ label: 'Shots to kill', value: `${at(10).shotsToKill} / ${at(25).shotsToKill} / ${Number.isFinite(at(50).shotsToKill) ? at(50).shotsToKill : '-'}` });
-    lines.push({ label: 'Zombies @10', value: ZOMBIE_TIERS.map(z => (Number.isFinite(at(10).zombies[z.id]!) ? at(10).zombies[z.id]!.toFixed(1) : '-')).join(' / ') + ' s' });
+    lines.push({ label: `Zombie waves ${ZOMBIE_TIERS.map(z => z.wave).join('/')}`, value: ZOMBIE_TIERS.map(z => (Number.isFinite(at(10).zombies[z.id]!) ? at(10).zombies[z.id]!.toFixed(1) : '-')).join(' / ') + ' s' });
     lines.push({ label: 'DPS', value: `${m.burstDps.toFixed(0)} burst · ${m.sustainedDps.toFixed(0)} sustained` });
     this.overlay.setWeapon(w.name, lines);
   }
@@ -367,7 +367,7 @@ export class RangeApp {
     const i = ZOMBIE_TIERS.findIndex(t => t.id === z.tier);
     const next = ZOMBIE_TIERS[(i + 1) % ZOMBIE_TIERS.length]!;
     this.setZombieTier(next.id);
-    this.overlay.toast(`Zombie tier ${next.id}: ${next.hp} hp`, performance.now());
+    this.overlay.toast(`Zombie wave ${next.wave}: ${next.hp} hp, ${next.speed} m/s`, performance.now());
   }
 
   toggleZombie(on?: boolean): void {

@@ -30,7 +30,7 @@ export const MODES: readonly ModeInfo[] = [
 ];
 
 export const DEFAULT_MAP: MapId = 'corgi-horror';
-export const DEFAULT_MODE: GameMode = 'zombies';
+export const DEFAULT_MODE: GameMode = 'mixed';
 
 export function mapInfo(id: string): MapInfo {
   return MAPS.find(m => m.id === id) ?? MAPS[0]!;

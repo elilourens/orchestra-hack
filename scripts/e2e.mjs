@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { freePort, publishLocal, sql, startLocal, waitReady, stopChild } from './lib/spacetime.mjs';
 import { repoRoot, runProc, startProc, stopProc, waitHttp } from './lib/procs.mjs';
+import { GL_MODE, forgeEnv, forgeLiveMode, glLabel, launchArgs } from './lib/e2e-common.mjs';
 
 const OUT = process.env.E2E_OUT || join(homedir(), 'orchestra-hack-e2e');
 const DB = 'oh-e2e';
@@ -20,7 +21,7 @@ const procLog = join(OUT, 'processes.log');
 writeFileSync(logPath, '');
 writeFileSync(procLog, '');
 const t0 = Date.now();
-const result = { ok: false, steps: [], maps: {}, forge: null, consoleErrors: [], consoleWarnings: [], screenshots: [], failure: null, env: { node: process.version, platform: process.platform, arch: process.arch } };
+const result = { ok: false, steps: [], maps: {}, forge: null, consoleErrors: [], consoleWarnings: [], screenshots: [], failure: null, env: { node: process.version, platform: process.platform, arch: process.arch, gl: GL_MODE, glLabel: glLabel(), forgeKitLive: forgeLiveMode() } };
 
 function log(msg) {
   const line = `[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${msg}`;
@@ -112,7 +113,7 @@ function attachConsole(page, label) {
   });
 }
 
-const LAUNCH_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
+const LAUNCH_ARGS = launchArgs();
 const browsers = [];
 
 async function openPlayer(_browser, base, mapId, name, spawn) {
@@ -121,7 +122,7 @@ async function openPlayer(_browser, base, mapId, name, spawn) {
   const context = await b.newContext({ viewport: VIEW });
   const page = await context.newPage();
   attachConsole(page, name);
-  const url = `${base}&map=${mapId}&name=${name}&spawn=${spawn}`;
+  const url = `${base}&map=${mapId}&name=${name}&spawn=${spawn}&mode=pvp`;
   await page.goto(url);
   return { context, page, name };
 }
@@ -137,10 +138,19 @@ async function state(p) {
   return pw(p.page, 'pw => pw.state()');
 }
 
-async function holdKey(p, code, ms) {
+async function walk(p, code, minDist, maxMs = 15000) {
+  const s0 = await state(p);
   await pw(p.page, '(pw, a) => pw.setKey(a, true)', code);
-  await sleep(ms);
+  const start = Date.now();
+  let d = 0;
+  while (Date.now() - start < maxMs) {
+    await sleep(80);
+    const s = await state(p);
+    d = Math.hypot(s.pos.x - s0.pos.x, s.pos.z - s0.pos.z);
+    if (d >= minDist) break;
+  }
   await pw(p.page, '(pw, a) => pw.setKey(a, false)', code);
+  return d;
 }
 
 async function waitReadyPage(p, timeoutMs = 240000) {
@@ -205,7 +215,7 @@ async function runMap(port, base, mapId, index) {
   const srvA0 = await poseRow(port, sa.id);
   const srvB0 = await poseRow(port, sb.id);
   const remoteB0 = (await state(A)).players.find(p => p.id === sb.id).pos;
-  await Promise.all([holdKey(A, 'KeyS', 700), holdKey(B, 'KeyA', 700)]);
+  const [wa, wb] = await Promise.all([walk(A, 'KeyS', 0.8), walk(B, 'KeyA', 0.8)]);
   await sleep(900);
   const sa1 = await state(A);
   const sb1 = await state(B);
@@ -224,7 +234,7 @@ async function runMap(port, base, mapId, index) {
   const sdA = Math.hypot(srvA1.x - srvA0.x, srvA1.z - srvA0.z);
   const sdB = Math.hypot(srvB1.x - srvB0.x, srvB1.z - srvB0.z);
   assert(sdA > 0.3 && sdB > 0.3, `server poses moved (A ${sdA.toFixed(2)} m, B ${sdB.toFixed(2)} m)`);
-  await Promise.all([holdKey(A, 'KeyW', 700), holdKey(B, 'KeyD', 700)]);
+  await Promise.all([walk(A, 'KeyW', wa * 0.9), walk(B, 'KeyD', wb * 0.9)]);
   await sleep(900);
   step(`${tag}: movement on both clients and server`, { clientA: +dA.toFixed(2), clientB: +dB.toFixed(2), bSeenByA: +dBonA.toFixed(2), serverA: +sdA.toFixed(2), serverB: +sdB.toFixed(2) });
 
@@ -287,8 +297,8 @@ async function runMap(port, base, mapId, index) {
     assert(s.scoreboardVisible, `${label} scoreboard visible`);
     const rowA = s.scoreboardRows.find(r => r.includes(`Alice${index + 1}`));
     const rowB = s.scoreboardRows.find(r => r.includes(`Bob${index + 1}`));
-    assert(rowA && rowA.endsWith(` ${aRow.kills} ${aRow.deaths}`), `${label} scoreboard shows Alice ${aRow.kills}/${aRow.deaths}: ${JSON.stringify(s.scoreboardRows)}`);
-    assert(rowB && rowB.endsWith(` ${bDead.kills} ${bDead.deaths}`), `${label} scoreboard shows Bob ${bDead.kills}/${bDead.deaths}: ${JSON.stringify(s.scoreboardRows)}`);
+    assert(rowA && new RegExp(` ${aRow.kills} ${aRow.deaths} \\d+ \\d+$`).test(rowA), `${label} scoreboard shows Alice ${aRow.kills}/${aRow.deaths}: ${JSON.stringify(s.scoreboardRows)}`);
+    assert(rowB && new RegExp(` ${bDead.kills} ${bDead.deaths} \\d+ \\d+$`).test(rowB), `${label} scoreboard shows Bob ${bDead.kills}/${bDead.deaths}: ${JSON.stringify(s.scoreboardRows)}`);
   }
   step(`${tag}: scoreboard updated on both clients`, { rows: boards[0].scoreboardRows });
   await shot(A.page, `${tag}-scoreboard-a`);
@@ -332,9 +342,14 @@ async function runForge(port, forgePort, players, health) {
 
   const sb = await state(B);
   await until('B alive for forge test', async () => (await playerRow(port, sb.id)).alive === true, 15000, 250);
-  const mapId = sa.mapId;
-  await pw(B.page, '(pw, a) => pw.join(a, 1)', mapId);
-  await pw(A.page, '(pw, a) => pw.join(a, 0)', mapId);
+  for (const [P, hint] of [[B, 1], [A, 0]]) {
+    const r = await until(`${P.name} redeploys to spawn ${hint}`, async () => {
+      const x = await pw(P.page, '(pw, a) => pw.redeploy(a)', hint);
+      if (!x.ok) await sleep(500);
+      return x.ok ? x : null;
+    }, 20000, 100);
+    assert(r.ok, `redeploy ${hint}`);
+  }
   await until('players see each other after redeploy', async () => {
     const s = await state(A);
     const b = s.players.find(p => p.id === sb.id);
@@ -359,6 +374,7 @@ async function runForge(port, forgePort, players, health) {
 
 async function main() {
   log(`e2e output: ${OUT}`);
+  log(`rendering: ${glLabel()}; forge kit live mode: ${forgeLiveMode()} (set E2E_LIVE_FORGE=1 for a live kit call)`);
   await runProc('sync-maps', process.execPath, ['scripts/sync-maps.mjs'], { logFile: procLog });
   const maps = MAPS_ORDER.filter(id => existsSync(join(repoRoot, 'maps', id, 'map.json')));
   assert(maps.length === 2, `both maps present (${maps.join(', ')})`);
@@ -374,7 +390,7 @@ async function main() {
 
   const forgePort = await freePort();
   const forge = startProc('forge', process.execPath, ['forge/src/main.ts'], {
-    env: { FORGE_MOCK: '1', FORGE_KIT_LIVE: process.env.E2E_KIT_LIVE ?? 'auto', FORGE_PORT: String(forgePort), FORGE_HOST: '127.0.0.1', FORGE_IMG3D: 'off' },
+    env: forgeEnv(forgePort),
     logFile: procLog,
   });
   procs.push(forge);
@@ -436,7 +452,7 @@ try {
     for (const w of uniqWarn.slice(0, 40)) log(`  warn ${w}`);
   }
   for (const [mapId, m] of Object.entries(result.maps)) {
-    for (const [k, v] of Object.entries(m.players)) log(`fps ${mapId} ${k}: ${v.fps} fps avg (avg frame ${v.avgMs} ms, p5 ${v.p5Ms} ms, p95 ${v.p95Ms} ms)`);
+    for (const [k, v] of Object.entries(m.players)) log(`fps [${glLabel()}] ${mapId} ${k}: ${v.fps} fps avg (avg frame ${v.avgMs} ms, p5 ${v.p5Ms} ms, p95 ${v.p95Ms} ms)`);
   }
   await teardown();
   writeFileSync(join(OUT, 'e2e.json'), JSON.stringify(result, null, 2));

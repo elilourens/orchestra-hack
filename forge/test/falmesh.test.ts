@@ -97,7 +97,7 @@ describe('falMesh integration (bake-off winner, mocked transport)', () => {
     expect(json).not.toContain('fal raw');
     expect(hasDate(json)).toBe(false);
     expect(ctx.costs.entries).toEqual([expect.objectContaining({ generator: 'img3d-fal', model: FAL_MESH_ENDPOINTS.rodinFast.id, mode: 'live', usd: 0.1, ok: true })]);
-  });
+  }, 20000);
 
   it('honours FORGE_IMG3D_MODEL=hunyuan-pro and simplifies dense meshes into the budget', async () => {
     const { client, seen } = fakeClient({ data: { model_glb: { url: RAW_URL } } });

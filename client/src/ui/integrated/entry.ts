@@ -1,9 +1,9 @@
 import { readConfig } from '../../config.ts';
-import { Game } from '../../game/game.ts';
 import { Net } from '../../net/net.ts';
 import { mountUi } from '../app.ts';
 import { StdbBridge } from '../bridge/stdb.ts';
-import { IntegratedGame } from './gameHost.ts';
+import { parseWeaponKey } from '../bridge/stdbMap.ts';
+import { LazyGameHost } from './lazyHost.ts';
 import { installRangeLink, openRange, redirectIfRangeQuery } from '../../range/link.ts';
 
 installRangeLink();
@@ -20,8 +20,17 @@ app.append(canvas, legacyHud);
 
 const tokenKey = `oh-token:${cfg.db}`;
 const net = new Net(cfg.stdbUrl, cfg.db);
-const game = new Game(canvas, net, legacyHud, cfg.quality);
-game.start();
+const host = new LazyGameHost({
+  net,
+  canvas,
+  hudParent: legacyHud,
+  quality: cfg.quality,
+  openRange,
+  onGame: g => {
+    const slot = window.__pw?.integrated as { loadedHost?: unknown } | undefined;
+    if (slot) slot.loadedHost = g;
+  },
+});
 
 const bridge = new StdbBridge({
   host: cfg.stdbUrl,
@@ -47,7 +56,7 @@ const bridge = new StdbBridge({
   },
 });
 
-const host = new IntegratedGame(game, net, openRange);
 const ui = mountUi(app, { bridge, game: host });
+bridge.loadout.subscribe(l => host.setSlots(l.primary ? parseWeaponKey(l.primary) : null, l.secondary ? parseWeaponKey(l.secondary) : null));
 window.__pw = window.__pw ?? {};
-window.__pw.integrated = { game, net, bridge, host, ui };
+window.__pw.integrated = { net, bridge, host, ui, loadedHost: null };

@@ -259,13 +259,13 @@ function main() {
   const lines = [];
   lines.push(`balance sim: seed ${SEED}, ${named.length} named weapons, ${randoms.length} randomized forged weapons, ranges ${SIM_RANGES.join('/')} m, accuracy perfect/60%/35%`);
   lines.push('');
-  lines.push(`${pad('weapon', 26)} ${pad('arch', 8)} ${pad('dmg', 8)} ${pad('rpm', 5)} ${pad('stk10', 5)} ${'ttk10 p/60/35'.padEnd(19)} ${'ttk25 p/60/35'.padEnd(19)} ${'ttk50 p/60/35'.padEnd(19)} ${pad('dps', 5)} ${pad('tank', 5)}`);
+  lines.push(`${pad('weapon', 26)} ${pad('arch', 8)} ${pad('dmg', 8)} ${pad('rpm', 5)} ${pad('stk10', 5)} ${'ttk10 p/60/35'.padEnd(19)} ${'ttk25 p/60/35'.padEnd(19)} ${'ttk50 p/60/35'.padEnd(19)} ${pad('dps', 5)} ${pad('w20', 5)}`);
   for (const r of records.filter(x => x.source !== 'fuzz' && x.source !== 'forge-derive')) {
     const w = r.stats;
     const at = d => `${fmtT(r.sim.perfect[d].p50)} ${fmtT(r.sim.acc60[d].p50)} ${fmtT(r.sim.acc35[d].p50)}`;
     const m10 = r.metrics.ranges.find(x => x.dist === 10);
     const dmg = w.pellets > 1 ? `${w.damage}x${w.pellets}` : `${w.damage}`;
-    lines.push(`${pad(r.key.replace(/^(starter|preset|forge):/, ''), 26)} ${pad(r.archetype, 8)} ${pad(dmg, 8)} ${pad(w.rpm, 5)} ${pad(m10.shotsToKill, 5)} ${at(10)} ${at(25)} ${at(50)} ${pad(r.metrics.sustainedDps.toFixed(0), 5)} ${fmtT(m10.zombies.tank)}`);
+    lines.push(`${pad(r.key.replace(/^(starter|preset|forge):/, ''), 26)} ${pad(r.archetype, 8)} ${pad(dmg, 8)} ${pad(w.rpm, 5)} ${pad(m10.shotsToKill, 5)} ${at(10)} ${at(25)} ${at(50)} ${pad(r.metrics.sustainedDps.toFixed(0), 5)} ${fmtT(m10.zombies.wave20)}`);
   }
   lines.push('');
   lines.push(`${pad('archetype', 10)} ${pad('n', 5)} ${pad('ref m', 5)} ${pad('envelope s', 12)} ${pad('median', 7)} ${pad('min', 6)} ${pad('max', 6)} outliers`);
@@ -273,7 +273,7 @@ function main() {
     lines.push(`${pad(a, 10)} ${pad(s.count, 5)} ${pad(s.refRange, 5)} ${pad(`${s.envelope[0]}-${s.envelope[1]}`, 12)} ${pad(fmtT(s.median), 7)} ${pad(fmtT(s.min), 6)} ${pad(fmtT(s.max), 6)} ${s.outliers}`);
   }
   lines.push('');
-  lines.push(`zombie tiers (hp): ${ZOMBIE_TIERS.map(z => `${z.id} ${z.hp}`).join(', ')}`);
+  lines.push(`zombie tiers from waveSpec (hp): ${ZOMBIE_TIERS.map(z => `${z.id} ${z.hp}`).join(', ')}`);
   const changedNamed = records.filter(r => r.deltas && Object.keys(r.deltas).length && r.source === 'starter');
   for (const r of changedNamed) lines.push(`starter delta ${r.key}: ${Object.entries(r.deltas).map(([k, [a, b]]) => `${k} ${a}->${b}`).join(', ')}`);
   lines.push('');
