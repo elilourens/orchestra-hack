@@ -3,9 +3,9 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #07090c;
-  color: #efe4cf;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: var(--bg-0);
+  color: var(--fg);
+  font-family: var(--font-body);
 }
 
 .rg-view {
@@ -32,16 +32,17 @@ body {
   right: 14px;
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
-  text-shadow: 0 1px 2px #000;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
 }
 
 .rg-title {
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #f0c070;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 1.1;
+  color: var(--fg);
 }
 
 .rg-hint {
@@ -52,27 +53,33 @@ body {
 
 .rg-back {
   pointer-events: auto;
-  color: #efe4cf;
-  border: 1px solid #6a5a48;
-  border-radius: 4px;
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--fg);
+  font-weight: 600;
   text-decoration: none;
-  background: rgba(20, 14, 12, 0.7);
+  text-shadow: none;
+  background: var(--bg-2);
+  transition: background var(--t1) var(--ease-out);
 }
 
-.rg-back:hover,
+.rg-back:hover {
+  background: var(--bg-3);
+}
+
 .rg-back:focus-visible {
-  border-color: #f0c070;
-  color: #f0c070;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .rg-panel {
   position: absolute;
-  background: rgba(14, 11, 10, 0.78);
-  border: 1px solid rgba(240, 192, 112, 0.25);
-  border-radius: 6px;
-  padding: 10px 12px;
-  backdrop-filter: blur(2px);
+  background: rgb(17 13 23 / 0.9);
+  border-radius: var(--r-panel);
+  padding: 16px;
 }
 
 .rg-stats {
@@ -85,17 +92,16 @@ body {
 
 .rg-weapon {
   font-weight: 700;
-  font-size: 15px;
-  margin-bottom: 6px;
-  color: #fff3dc;
+  font-size: 16px;
+  margin-bottom: 8px;
+  color: var(--fg);
 }
 
 .rg-sub {
-  margin: 8px 0 4px;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #f0c070;
+  margin: 16px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-mute);
 }
 
 .rg-grid {
@@ -106,7 +112,7 @@ body {
 }
 
 .rg-k {
-  opacity: 0.68;
+  color: var(--fg-dim);
   white-space: nowrap;
 }
 
@@ -119,11 +125,11 @@ body {
 }
 
 .rg-good {
-  color: #8fe08a;
+  color: var(--success);
 }
 
 .rg-bad {
-  color: #ff8a6a;
+  color: var(--accent-text);
 }
 
 .rg-dim {
@@ -151,18 +157,18 @@ body {
   display: grid;
   grid-template-columns: 16px 1fr auto;
   gap: 8px;
-  padding: 2px 6px;
-  border-radius: 3px;
+  padding: 4px 8px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
 .rg-rack-item:hover {
-  background: rgba(240, 192, 112, 0.12);
+  background: var(--region-hover);
 }
 
 .rg-rack-item.rg-on {
-  background: rgba(240, 192, 112, 0.24);
-  color: #fff3dc;
+  background: var(--violet-tint);
+  color: var(--fg);
 }
 
 .rg-rack-idx {
@@ -177,10 +183,8 @@ body {
 }
 
 .rg-rack-src {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  opacity: 0.6;
+  font-size: 11px;
+  color: var(--fg-mute);
   align-self: center;
 }
 
@@ -188,10 +192,11 @@ body {
   position: absolute;
   right: 18px;
   bottom: 16px;
-  font-size: 26px;
+  font-family: var(--font-hud);
+  font-size: 28px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 3px #000;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
 }
 
 .rg-fps {
@@ -208,12 +213,13 @@ body {
   left: 50%;
   top: 22%;
   transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: 4px;
-  background: rgba(14, 11, 10, 0.85);
-  border: 1px solid rgba(240, 192, 112, 0.4);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--stone-50);
+  color: var(--ink);
+  font-weight: 600;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity var(--t2) var(--ease-out);
 }
 
 .rg-toast.rg-show {
@@ -286,11 +292,11 @@ body {
 }
 
 .rg-marker[data-kind='head'] {
-  color: #ffcf4a;
+  color: var(--warn);
 }
 
 .rg-marker[data-kind='kill'] {
-  color: #ff4a3a;
+  color: var(--danger);
   width: 30px;
   height: 30px;
   margin: -15px 0 0 -15px;
@@ -306,9 +312,10 @@ body {
   position: absolute;
   left: 0;
   top: 0;
+  font-family: var(--font-hud);
   font-weight: 800;
   font-size: 18px;
-  color: #fff3dc;
+  color: var(--fg);
   text-shadow:
     0 0 3px #000,
     0 1px 2px #000;
@@ -317,12 +324,12 @@ body {
 }
 
 .rg-num-head {
-  color: #ffcf4a;
+  color: var(--warn);
   font-size: 22px;
 }
 
 .rg-num-splash {
-  color: #9fd2ff;
+  color: var(--info);
   font-size: 15px;
 }
 

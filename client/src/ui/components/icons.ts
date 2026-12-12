@@ -25,6 +25,8 @@ export const ICONS = {
   bolt: wrap('<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>'),
   wave: wrap('<path d="M2 15c3-4 5-4 8 0s5 4 8 0 3-2 4-2"/>'),
   cloud: wrap('<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z"/>'),
+  up: wrap('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  arrow: wrap('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   alert: wrap('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>'),
 } as const;
 

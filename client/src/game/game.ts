@@ -50,13 +50,16 @@ import {
 import type { LoadedMap } from '../map/loader.ts';
 import type { PostChain } from '../render/post.ts';
 import type { Net} from '../net/net.ts';
-import { type HitView, type LocalPoseView, type ShotView, type WeaponView, type ZombieHitView } from '../net/net.ts';
+import { type HitView, type LocalPoseView, type ProjectileView, type ShotView, type WeaponView, type ZombieHitView } from '../net/net.ts';
 import { Horde } from '../zombies/horde.ts';
 import type { Snapshot } from '../net/interp.ts';
 import { InputHistory, reconcile } from './predict.ts';
 import { newMoveState, stepMove, type InputFrame } from './controller.ts';
 import { Avatar } from '../players/remote.ts';
-import { Fx } from '../weapons/fx.ts';
+import { Vfx, type VfxEventType } from '../vfx/vfx.ts';
+import type { VfxOptions } from '../vfx/settings.ts';
+import type { VfxProfile } from '../vfx/profile.ts';
+import { newRayHit } from '../map/collision.ts';
 import { Viewmodel } from '../weapons/viewmodel.ts';
 import { RecoilDriver } from '../weapons/recoil.ts';
 import { Hud, type ScoreRow } from '../ui/hud.ts';
@@ -154,7 +157,10 @@ export class Game {
   private eyeY = 1.62;
   private readonly avatars = new Map<string, Avatar>();
   private readonly snap: Snapshot = { t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
-  private readonly fx: Fx;
+  readonly vfx: Vfx;
+  private weaponFx: VfxProfile | null = null;
+  private readonly rayHit = newRayHit();
+  private readonly tmpMuzzle = new Vector3();
   readonly viewmodel: Viewmodel;
   readonly recoil = new RecoilDriver();
   private equippedId = -1n;
@@ -219,13 +225,15 @@ export class Game {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     this.hud = new Hud(hudParent);
-    this.fx = new Fx(this.scene);
+    this.vfx = new Vfx(this.scene, quality);
     this.horde = new Horde(this.scene);
     this.crates = new CrateSystem(this);
     net.onZombieHit(h => this.onZombieHit(h));
     net.onDisconnect(() => this.hud.setDisconnected(true));
     this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
     this.viewmodel.setProcedural('pistol');
+    this.vfx.attachViewmodel(this.viewmodel.scene);
+    net.onProjectileGone(p => this.onProjectileGone(p));
     const sig = { signal: this.abort.signal };
     window.addEventListener('resize', () => this.resize(), sig);
     net.onLocalPose(p => this.onLocalPose(p));
@@ -437,6 +445,8 @@ export class Game {
     this.renderer.toneMappingExposure = L.exposure;
     this.map = await loadMap(manifest, this.renderer, this.scene, onProgress);
     this.manifest = manifest;
+    this.vfx.setWorld(this.map.world);
+    this.vfx.setAtmosphere(this.scene.fog, L.flashlight ? 0.55 : 0.9, L.flashlight ? { color: new Color(L.flashlight.color), angle: L.flashlight.angle } : null);
     if (L.flashlight) {
       const fl = new SpotLight(new Color(L.flashlight.color), L.flashlight.intensity, L.flashlight.distance, L.flashlight.angle, 0.55, 1.6);
       fl.position.set(0.15, -0.1, 0);
@@ -536,9 +546,37 @@ export class Game {
     return this.net.players.get(id)?.name ?? id.slice(-4);
   }
 
+  private profileOf(weaponId: bigint): VfxProfile | null {
+    const w = this.net.weapon(weaponId);
+    return w ? this.vfx.profile({ name: w.name, stats: w.stats, prompt: w.prompt, key: w.id.toString() }) : null;
+  }
+
+  private hitDir(attacker: string, x: number, y: number, z: number, out: V3): V3 {
+    let ox = this.camera.position.x;
+    let oy = this.camera.position.y;
+    let oz = this.camera.position.z;
+    if (attacker !== this.net.localId) {
+      const a = this.avatars.get(attacker);
+      if (a) {
+        ox = a.group.position.x;
+        oy = a.group.position.y + 1.4;
+        oz = a.group.position.z;
+      }
+    }
+    const dx = x - ox;
+    const dy = y - oy;
+    const dz = z - oz;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    out.x = dx / d;
+    out.y = dy / d;
+    out.z = dz / d;
+    return out;
+  }
+
   private onZombieHit(h: ZombieHitView): void {
     this.horde.flash(h.zombieId);
-    this.fx.impact(h.x, h.y, h.z);
+    const d = this.hitDir(h.attacker, h.x, h.y, h.z, this.tmpPellet);
+    this.vfx.hitZombie(this.profileOf(h.weaponId), h.x, h.y, h.z, d.x, d.y, d.z, h.zone === HIT_ZONE_HEAD, h.killed, h.attacker === this.net.localId);
     if (h.attacker !== this.net.localId) return;
     this.zombieHits++;
     this.hud.hitMarker(h.zone === HIT_ZONE_HEAD, h.killed);
@@ -552,7 +590,12 @@ export class Game {
   private onHit(h: HitView): void {
     const me = this.net.localId;
     if (h.zombieId !== 0n) {
-      if (h.victim === me) this.hud.damageFlash();
+      if (h.victim === me) {
+        this.hud.damageFlash();
+        this.vfx.shake(0.18);
+      } else {
+        this.vfx.hitPlayer(null, h.x, h.y, h.z, 0, -0.3, 0, false, h.killed, false);
+      }
       if (h.killed) this.hud.killFeed(`zombie mauled ${this.nameOf(h.victim)}`, performance.now());
       return;
     }
@@ -561,8 +604,13 @@ export class Game {
       this.hud.hitMarker(h.zone === HIT_ZONE_HEAD, h.killed);
       if (h.killed && h.victim !== me) this.kills++;
     }
-    if (h.victim === me) this.hud.damageFlash();
-    this.fx.impact(h.x, h.y, h.z);
+    if (h.victim === me) {
+      this.hud.damageFlash();
+      this.vfx.shake(0.22);
+    } else {
+      const d = this.hitDir(h.attacker, h.x, h.y, h.z, this.tmpPellet);
+      this.vfx.hitPlayer(this.profileOf(h.weaponId), h.x, h.y, h.z, d.x, d.y, d.z, h.zone === HIT_ZONE_HEAD, h.killed, h.attacker === me);
+    }
     if (h.killed) {
       const w = this.net.weapon(h.weaponId);
       const killer = h.attacker === h.victim ? 'world' : this.nameOf(h.attacker);
@@ -572,8 +620,62 @@ export class Game {
 
   private onShot(s: ShotView): void {
     if (s.shooter === this.net.localId) return;
-    const d = s.dist > 0 ? s.dist : 30;
-    this.fx.tracer(s.ox, s.oy - 0.15, s.oz, s.ox + s.dx * d, s.oy + s.dy * d, s.oz + s.dz * d, false);
+    const w = this.net.weapon(s.weaponId);
+    const p = this.profileOf(s.weaponId);
+    if (!w || !p) return;
+    const hl = Math.hypot(s.dx, s.dz) || 1;
+    const rx = -s.dz / hl;
+    const rz = s.dx / hl;
+    const mx = s.ox + s.dx * 0.55 + rx * 0.16;
+    const my = s.oy - 0.18 + s.dy * 0.55;
+    const mz = s.oz + s.dz * 0.55 + rz * 0.16;
+    this.vfx.muzzleWorld(p, mx, my, mz, s.dx, s.dy, s.dz, false);
+    if (w.stats.fireMode !== 'hitscan') return;
+    const world = this.map?.world;
+    const range = w.stats.range;
+    const n = Math.min(w.stats.pellets, 8);
+    const seed = (Math.random() * 0x7fffffff) | 0;
+    const dir = this.tmpDir;
+    dir.x = s.dx;
+    dir.y = s.dy;
+    dir.z = s.dz;
+    for (let i = 0; i < n; i++) {
+      const pd = i > 0 || w.stats.pellets > 1 ? spreadDirection(dir, w.stats.spreadDeg, seed, i, this.tmpPellet) : dir;
+      const hit = !!world && world.raycastHit(s.ox, s.oy, s.oz, pd.x, pd.y, pd.z, range, this.rayHit);
+      let d = hit ? this.rayHit.dist : range;
+      let wallHit = hit;
+      if (i === 0 && s.dist > 0 && d > s.dist + 0.3) {
+        d = s.dist;
+        wallHit = false;
+      }
+      this.vfx.tracer(p, mx, my, mz, s.ox + pd.x * d, s.oy + pd.y * d, s.oz + pd.z * d, false);
+      if (wallHit && i < 3) {
+        const r = this.rayHit;
+        this.vfx.impact(p, r.x, r.y, r.z, r.nx, r.ny, r.nz, r.surface, pd.x, pd.y, pd.z, 1, true);
+      }
+    }
+  }
+
+  private onProjectileGone(pv: ProjectileView): void {
+    const w = this.net.weapon(pv.weaponId);
+    const p = this.profileOf(pv.weaponId);
+    if (!w || !p) return;
+    const dt = Math.min(0.25, (performance.now() - pv.recvMs) / 1000);
+    const reach = Math.hypot(pv.vx, pv.vy, pv.vz) * dt + 1.2;
+    const sp = Math.hypot(pv.vx, pv.vy, pv.vz) || 1;
+    const along = ((pv.x - pv.sx) * pv.vx + (pv.y - pv.sy) * pv.vy + (pv.z - pv.sz) * pv.vz) / sp;
+    const back = Math.min(12, Math.max(0.5, along - 0.3));
+    this.vfx.projectileImpact(p, pv.x, pv.y, pv.z, pv.vx, pv.vy, pv.vz, w.stats.splashRadius, reach, back);
+  }
+
+  setVfxOptions(o: Partial<VfxOptions>, persist = false): void {
+    this.vfx.setOptions(o, persist);
+  }
+
+  onVfx(type: VfxEventType, cb: (detail: unknown) => void): () => void {
+    const h = (e: Event) => cb((e as CustomEvent).detail);
+    this.vfx.events.addEventListener(type, h);
+    return () => this.vfx.events.removeEventListener(type, h);
   }
 
   private currentWeapon(): WeaponView | undefined {
@@ -590,6 +692,8 @@ export class Game {
     this.stats = w.stats;
     this.ammo = w.stats.magSize;
     this.reloadUntil = 0;
+    this.weaponFx = this.vfx.profile({ name: w.name, stats: w.stats, prompt: w.prompt, key: w.id.toString() });
+    this.vfx.emitWeapon(this.weaponFx);
     if (w.glbUrl) {
       const st = starterByUrl(w.glbUrl);
       this.glbUrl = null;
@@ -642,13 +746,17 @@ export class Game {
     const mx = eye.x + this.tmpRight.x * 0.18 + dir.x * 0.4;
     const my = eye.y - 0.15 + dir.y * 0.4;
     const mz = eye.z + this.tmpRight.z * 0.18 + dir.z * 0.4;
+    const fx = this.weaponFx ?? this.vfx.profile({ name: w.name, stats: w });
+    this.vfx.viewmodelShot(fx, this.viewmodel.muzzlePoint(this.tmpMuzzle));
+    this.vfx.muzzleWorld(fx, mx, my, mz, dir.x, dir.y, dir.z, true);
     if (w.fireMode === 'hitscan') {
+      const r = this.rayHit;
       for (let i = 0; i < w.pellets; i++) {
         const pd = w.spreadDeg > 0 ? spreadDirection(dir, w.spreadDeg, seq, i, this.tmpPellet) : dir;
-        const t = this.map.world.raycast(eye.x, eye.y, eye.z, pd.x, pd.y, pd.z, w.range);
-        const d = t >= 0 ? t : w.range;
-        this.fx.tracer(mx, my, mz, eye.x + pd.x * d, eye.y + pd.y * d, eye.z + pd.z * d, true);
-        if (t >= 0 && i < 3) this.fx.impact(eye.x + pd.x * d, eye.y + pd.y * d, eye.z + pd.z * d);
+        const hit = this.map.world.raycastHit(eye.x, eye.y, eye.z, pd.x, pd.y, pd.z, w.range, r);
+        const d = hit ? r.dist : w.range;
+        this.vfx.tracer(fx, mx, my, mz, eye.x + pd.x * d, eye.y + pd.y * d, eye.z + pd.z * d, true);
+        if (hit && i < 4) this.vfx.impact(fx, r.x, r.y, r.z, r.nx, r.ny, r.nz, r.surface, pd.x, pd.y, pd.z, 1, true);
       }
     }
     if (this.predictZombieHit(eye, dir, w.range)) this.predictedZombieHits++;
@@ -867,15 +975,18 @@ export class Game {
     }
   }
 
-  private updateProjectiles(): void {
+  private updateProjectiles(frameDt: number): void {
     const now = performance.now();
     let i = 0;
     for (const p of this.net.projectiles.values()) {
-      if (i >= this.fx.maxProjectiles) break;
+      if (i >= this.vfx.maxProjectiles) break;
+      const fx = this.profileOf(p.weaponId);
+      if (!fx) continue;
       const dt = Math.min(0.15, (now - p.recvMs) / 1000);
-      this.fx.setProjectile(i++, p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt);
+      this.vfx.projectile(i, fx, p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt, p.vx, p.vy, p.vz, frameDt, Number(p.id % 997n) / 997);
+      i++;
     }
-    this.fx.finishProjectiles(i);
+    this.vfx.finishProjectiles(i);
   }
 
   private recordFrame(ms: number): void {
@@ -968,9 +1079,9 @@ export class Game {
     this.camera.rotation.set(this.move.pitch, this.move.yaw, 0);
     if (this.map?.sky) this.map.sky.position.copy(this.camera.position);
     this.updateRemotes();
-    this.updateProjectiles();
+    this.updateProjectiles(dt);
     this.horde.update(this.net.matchZombies(), this.net.clock.toServer(performance.now()), dt, this.camera);
-    this.fx.update(dt);
+    this.vfx.update(dt, this.camera);
     this.crates.update(dt);
     const moving = active && (this.held('forward') || this.held('back') || this.held('left') || this.held('right')) ? 1 : 0;
     this.viewmodel.update(dt, moving);
@@ -1002,6 +1113,7 @@ export class Game {
     const r = this.renderer;
     r.info.autoReset = false;
     r.info.reset();
+    this.vfx.applyShake(this.camera);
     if (this.map) {
       if (this.post) this.post.render(this.time, this.hud.flash);
       else {
@@ -1033,6 +1145,7 @@ export class Game {
     this.avatars.clear();
     this.horde.dispose(this.scene);
     this.crates.dispose();
+    this.vfx.dispose();
     this.scene.remove(this.camera);
     this.camera.children.length = 0;
   }

@@ -1,5 +1,7 @@
-import { STAMINA_MAX, type GameMode, type GeneratorId } from '@oh/shared';
+import { STAMINA_MAX, eyeHeight, type GameMode, type GeneratorId } from '@oh/shared';
+import { newRayHit } from '../map/collision.ts';
 import type { Game } from '../game/game.ts';
+import type { VfxOptions } from '../vfx/settings.ts';
 
 export interface TestHook {
   ready: boolean;
@@ -25,6 +27,12 @@ export interface TestHook {
   weapons(): unknown[];
   frameStats(): unknown;
   resetFrameStats(): void;
+  vfx(): unknown;
+  setVfx(o: Partial<VfxOptions>): unknown;
+  vfxTimeScale(s: number): void;
+  vfxStep(dt: number): void;
+  probe(yaw: number, pitch: number, far?: number): { dist: number; surface: number; x: number; y: number; z: number } | null;
+  wetZones(): unknown[];
 }
 
 export function installTestHook(game: Game, forgeBase: string, isReady: () => boolean): TestHook {
@@ -163,6 +171,34 @@ export function installTestHook(game: Game, forgeBase: string, isReady: () => bo
     },
     frameStats() {
       return game.frameStats();
+    },
+    vfx() {
+      return game.vfx.stats();
+    },
+    probe(yaw, pitch, far = 30) {
+      const w = game.map?.world;
+      if (!w) return null;
+      const s = this.state() as { pos: { x: number; y: number; z: number }; crouch: boolean };
+      const ey = s.pos.y + eyeHeight(s.crouch);
+      const dx = -Math.sin(yaw) * Math.cos(pitch);
+      const dy = Math.sin(pitch);
+      const dz = -Math.cos(yaw) * Math.cos(pitch);
+      const h = newRayHit();
+      if (!w.raycastHit(s.pos.x, ey, s.pos.z, dx, dy, dz, far, h)) return null;
+      return { dist: h.dist, surface: h.surface, x: h.x, y: h.y, z: h.z };
+    },
+    wetZones() {
+      return game.map ? [...game.map.world.wetZones] : [];
+    },
+    vfxTimeScale(s) {
+      game.vfx.timeScale = Math.max(0, Math.min(4, s));
+    },
+    vfxStep(dt) {
+      game.vfx.step(dt);
+    },
+    setVfx(o) {
+      game.setVfxOptions(o);
+      return game.vfx.stats();
     },
     resetFrameStats() {
       game.resetFrameStats();

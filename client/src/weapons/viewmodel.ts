@@ -1,18 +1,14 @@
 import {
-  AdditiveBlending,
   Box3,
   BoxGeometry,
-  Color,
   CylinderGeometry,
   DirectionalLight,
   Group,
   HemisphereLight,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
   Scene,
-  SphereGeometry,
   Vector3,
   type Material,
   type Object3D,
@@ -108,8 +104,6 @@ export class Viewmodel {
   readonly camera: PerspectiveCamera;
   readonly holder = new Group();
   private current: Object3D | null = null;
-  private readonly flash: Mesh;
-  private flashT = 0;
   private kick = 0;
   private bob = 0;
   readonly muzzle = new Vector3(0, 0.03, -0.5);
@@ -124,8 +118,11 @@ export class Viewmodel {
     this.scene.add(key);
     this.holder.position.set(0.2, -0.2, -0.38);
     this.scene.add(this.holder);
-    this.flash = new Mesh(new SphereGeometry(0.05, 8, 6), new MeshBasicMaterial({ color: new Color(1, 0.8, 0.4), transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
-    this.holder.add(this.flash);
+  }
+
+  muzzlePoint(out: Vector3): Vector3 {
+    this.holder.updateMatrixWorld();
+    return out.copy(this.muzzle).applyMatrix4(this.holder.matrixWorld);
   }
 
   setAspect(aspect: number): void {
@@ -156,7 +153,6 @@ export class Viewmodel {
     this.holder.add(obj);
     if (muzzle) this.muzzle.copy(muzzle).multiplyScalar(s);
     else this.muzzle.set(0, (box.min.y + box.max.y) * 0.5 * s, box.min.z * s);
-    this.flash.position.copy(this.muzzle);
   }
 
   setProcedural(cls: WeaponClass): void {
@@ -192,14 +188,10 @@ export class Viewmodel {
   }
 
   fired(): void {
-    this.flashT = 0.06;
     this.kick = 1;
   }
 
   update(dt: number, moving: number): void {
-    this.flashT = Math.max(0, this.flashT - dt);
-    const fm = this.flash.material as MeshBasicMaterial;
-    fm.opacity = this.flashT > 0 ? 0.9 : 0;
     this.kick = Math.max(0, this.kick - dt * 9);
     this.bob += dt * (4 + moving * 6);
     const b = moving * 0.012;

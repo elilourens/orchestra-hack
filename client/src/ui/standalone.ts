@@ -13,6 +13,7 @@ const mock = useStdb
       failConnect: params.get('fail') === '1',
       useForgeService: params.get('forge') !== '0',
       latencyMs: Number(params.get('latency') ?? 120),
+      forgeStepMs: Number(params.get('forgeStep') ?? 220),
     });
 const stdb = useStdb ? new StdbBridge({ host: params.get('host') ?? 'ws://127.0.0.1:3000', db: params.get('db') ?? 'corgi-wars' }) : null;
 const bridge: UiBridge = (stdb ?? mock)!;

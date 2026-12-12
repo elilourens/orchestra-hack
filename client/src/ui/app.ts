@@ -1,7 +1,9 @@
 import './styles/tokens.css';
+import './styles/fonts.css';
 import './styles/base.css';
 import './styles/components.css';
 import './styles/screens.css';
+import './styles/vault.css';
 import { h } from './core/h.ts';
 import { Scope, Signal } from './core/signal.ts';
 import { prefersReducedMotion, SettingsStore } from './core/settings.ts';
@@ -9,6 +11,7 @@ import { DEFAULT_MAP, DEFAULT_MODE, mapInfo, modeInfo, type UiBridge } from './b
 import type { GameHost, StartOptions } from './game/types.ts';
 import type { NavParams, Screen, ScreenId, Selection, UiContext } from './context.ts';
 import { alertBox } from './components/kit.ts';
+import { createMenuScene, type MenuScene } from './three/menuScene.ts';
 import { createSettingsDialog } from './screens/settings.ts';
 import { landingScreen } from './screens/landing.ts';
 import { lobbyScreen, roomScreen } from './screens/lobby.ts';
@@ -66,14 +69,22 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
   const loadingFill = h('span', { class: 'ui-loading-fill' });
   const loadingBar = h('span', { class: 'ui-loading-bar', role: 'progressbar', 'aria-label': 'Loading', 'aria-valuemin': '0', 'aria-valuemax': '100' }, loadingFill);
   const loading = h('div', { class: 'ui-loading', hidden: true, testid: 'loading', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'ui-loading-box' }, loadingTitle, loadingSub, loadingBar));
-  const root = h('div', { class: 'ui-root', 'data-layer': 'menu', testid: 'ui-root' }, h('div', { class: 'ui-backdrop', 'aria-hidden': 'true' }), layer, loading, banner, toasts);
+  const backdrop = h('div', { class: 'ui-backdrop', 'aria-hidden': 'true' });
+  const root = h('div', { class: 'ui-root', 'data-layer': 'menu', testid: 'ui-root' }, backdrop, layer, loading, banner, toasts);
   host.append(root);
+  const menuScene: MenuScene | null = new URLSearchParams(location.search).get('bg') === '0' || typeof ResizeObserver === 'undefined' ? null : createMenuScene();
+  if (menuScene) {
+    backdrop.append(menuScene.el, h('div', { class: 'ui-menu-scene-veil' }), h('div', { class: 'ui-menu-scene-grain' }));
+    scope.add(() => menuScene.dispose());
+  }
+  const SCENE_SCREENS: ReadonlySet<ScreenId> = new Set(['landing', 'lobby', 'room']);
   const bannerSize = new ResizeObserver(() => {
     root.style.setProperty('--banner-h', `${Math.ceil(banner.getBoundingClientRect().height)}px`);
   });
   bannerSize.observe(banner);
 
   const selection = new Signal<Selection>(loadSelection());
+  if (menuScene) scope.add(selection.subscribe(s => menuScene.setMap(s.mapId)));
   scope.add(
     selection.subscribe(s => {
       try {
@@ -91,6 +102,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
 
   const applyMotion = () => {
     root.dataset.motion = prefersReducedMotion(settings.get()) ? 'reduce' : 'full';
+    menuScene?.setReduced(root.dataset.motion === 'reduce');
   };
   scope.add(
     settings.value.subscribe(s => {
@@ -146,6 +158,10 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     const s = getScreen(id);
     root.dataset.layer = id === 'game' ? 'game' : 'menu';
     root.dataset.screen = id;
+    if (menuScene) {
+      if (id === 'game') menuScene.release();
+      else menuScene.setActive(SCENE_SCREENS.has(id));
+    }
     layer.append(s.el);
     s.enter?.(params);
     const focusTarget = s.el.querySelector<HTMLElement>('[data-autofocus]') ?? s.el.querySelector<HTMLElement>('h1');
@@ -166,6 +182,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     loading.dataset.indeterminate = '';
     loading.hidden = false;
     layer.inert = true;
+    menuScene?.release();
     try {
       await o.game.start({
         ...opts,
@@ -179,6 +196,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
       return true;
     } catch (e) {
       toast(e instanceof Error && e.message ? `Could not enter the map: ${e.message}` : 'Could not enter the map.', 'error');
+      if (menuScene && current && current !== 'game') menuScene.setActive(SCENE_SCREENS.has(current));
       return false;
     } finally {
       entering = false;
@@ -195,7 +213,7 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     root,
     layer,
     go(id, params = {}) {
-      if (current && current !== id && current !== 'error' && id !== 'game') history.push(current);
+      if (current && current !== id && current !== 'error' && id !== 'game' && !params.replace) history.push(current);
       if (id === 'landing') history.length = 0;
       show(id, params);
     },

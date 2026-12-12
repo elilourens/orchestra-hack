@@ -3,7 +3,7 @@ import type { UiContext } from '../context.ts';
 import { icon, iconButton } from '../components/kit.ts';
 
 export function topBar(ctx: UiContext, o: { title: string; testid: string; back?: boolean; actions?: Child }): HTMLElement {
-  const online = h('span', { class: 'ui-chip', testid: `${o.testid}-online` }, h('span', { class: 'ui-dot', style: 'color: var(--bile)' }), h('span', { class: 'ui-num' }, '0'), 'online');
+  const online = h('span', { class: 'ui-chip', testid: `${o.testid}-online` }, h('span', { class: 'ui-dot', style: 'color: var(--success)' }), h('span', { class: 'ui-num' }, '0'), 'online');
   const count = online.querySelector('.ui-num')!;
   ctx.bridge.onlineCount.subscribe(n => {
     count.textContent = String(n);

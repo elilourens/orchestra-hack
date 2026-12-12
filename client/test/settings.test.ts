@@ -79,7 +79,8 @@ describe('SettingsStore', () => {
   it('binds without a clash and resets keys only', () => {
     const s = new SettingsStore(new MemoryStorage());
     s.patch({ fov: 100 });
-    expect(s.bind('interact', 'KeyF')).toBeNull();
+    expect(s.bind('interact', 'KeyG')).toBeNull();
+    expect(s.bind('interact', 'KeyF')).toBe('forge');
     expect(s.bind('sprint', 'Mouse3')).toBeNull();
     s.reset('keys');
     expect(s.get().keys).toEqual(DEFAULT_KEYS);

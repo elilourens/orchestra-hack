@@ -5,6 +5,7 @@ import type {
   Object3D} from 'three';
 import {
   BackSide,
+  Box3,
   Color,
   CubeCamera,
   DoubleSide,
@@ -24,6 +25,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { MapManifest } from '@oh/shared';
 import { BvhWorld, SoupBuilder } from './collision.ts';
+import { SURF_WET, classifySurface, surfaceNames, type WetZone } from '../vfx/surface.ts';
 import { collisionRole, compileExclude, hiddenByPrefix, lightmapKey, matKeyOf } from './rules.ts';
 
 export interface LoadedMap {
@@ -118,6 +120,8 @@ export async function loadMap(manifest: MapManifest, renderer: WebGLRenderer, sc
   const vlGain = Math.PI * (lmSpec?.intensity ?? 1);
   const pattern = compileExclude(manifest.collision);
   const soup = new SoupBuilder();
+  const wetBox = new Box3();
+  const wetZones: WetZone[] = [];
   const materials = new Set<Material>();
   const matCache = new Map<string, MeshStandardMaterial>();
   let tris = 0;
@@ -126,6 +130,11 @@ export async function loadMap(manifest: MapManifest, renderer: WebGLRenderer, sc
     const ud = (mesh.userData ?? {}) as Record<string, unknown>;
     const role = collisionRole(mesh.name, ud, manifest.collision, pattern);
     if (role !== 'skip') soup.addMesh(mesh);
+    const srcName = (mesh.material as Material | undefined)?.name;
+    if (classifySurface(...surfaceNames(mesh.name, srcName)) === SURF_WET) {
+      wetBox.setFromObject(mesh);
+      if (!wetBox.isEmpty() && wetBox.max.y - wetBox.min.y < 0.6) wetZones.push({ minX: wetBox.min.x, minZ: wetBox.min.z, maxX: wetBox.max.x, maxZ: wetBox.max.z, y: wetBox.max.y });
+    }
     if (role === 'collider' && manifest.collision.hideColliders) {
       mesh.visible = false;
       continue;
@@ -208,6 +217,7 @@ export async function loadMap(manifest: MapManifest, renderer: WebGLRenderer, sc
   const bvh = soup.build();
   if (!bvh) throw new Error(`map ${manifest.id} has no collision geometry`);
   const world = new BvhWorld(bvh);
+  world.wetZones.push(...wetZones);
   const amb = manifest.lighting.ambient;
   const hasLm = lightmapped > 0;
   const ambient = new HemisphereLight(new Color(amb.sky), new Color(amb.ground), hasLm ? amb.intensity * 0.12 : amb.intensity);

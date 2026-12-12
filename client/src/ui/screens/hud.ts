@@ -112,6 +112,7 @@ export class Hud {
   private readonly net: HTMLElement;
   private readonly modeBox: HTMLElement;
   private readonly cross: HTMLElement;
+  readonly forgeSlot: HTMLElement;
 
   constructor(ctx: UiContext, o: HudOptions) {
     this.ctx = ctx;
@@ -186,11 +187,12 @@ export class Hud {
     this.respawnNum = h('span', { class: 'ui-num' }, '0');
     this.respawn = h('div', { class: 'hud-respawn', testid: 'hud-respawn', hidden: true }, 'Respawning in ', this.respawnNum);
 
+    this.forgeSlot = h('div', { class: 'hud-forge-slot' });
     this.net = h('div', { class: 'hud-net ui-num', testid: 'hud-net', hidden: true });
     this.modeBox = h(
       'div',
       { class: 'hud-mode', testid: 'hud-mode', hidden: true },
-      h('span', { class: 'ui-chip', 'data-tone': 'amber' }, icon('target'), 'Test range'),
+      h('span', { class: 'ui-chip', 'data-tone': 'warn' }, icon('target'), 'Test range'),
       button({ label: 'Change weapon', icon: 'grid', size: 'sm', testid: 'range-loadout', cls: 'ui-interactive', onClick: () => o.onRangeLoadout() }),
       button({ label: 'Exit range', icon: 'door', size: 'sm', testid: 'range-exit', cls: 'ui-interactive', onClick: () => o.onRangeExit() }),
     );
@@ -203,7 +205,7 @@ export class Hud {
       h('div', { class: 'hud-top' }, h('div', { class: 'hud-top-left' }, this.net, this.modeBox), this.waveBox, this.feed),
       this.respawn,
       this.interact,
-      h('div', { class: 'hud-bottom' }, h('div', { class: 'hud-vitals' }, this.hpBox, this.stamBox), this.ammoBox),
+      h('div', { class: 'hud-bottom' }, h('div', { class: 'hud-vitals' }, this.forgeSlot, this.hpBox, this.stamBox), this.ammoBox),
     );
   }
 

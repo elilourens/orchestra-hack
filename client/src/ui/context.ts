@@ -10,7 +10,10 @@ export interface NavParams {
   kind?: 'match' | 'range';
   from?: ScreenId;
   prompt?: string;
+  autostart?: boolean;
   tab?: 'weapons' | 'characters';
+  replace?: boolean;
+  focus?: 'kind';
 }
 
 export interface Screen {

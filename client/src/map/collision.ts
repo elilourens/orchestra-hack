@@ -1,15 +1,41 @@
 import { Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, Line3, Matrix4, Ray, Vector3, type InstancedMesh, type Mesh } from 'three';
 import { MeshBVH, type ExtendedTriangle } from 'three-mesh-bvh';
 import type { CollisionWorld, MutV3 } from '../game/controller.ts';
+import { SURF_METAL, SURF_STONE, classifySurface, surfaceNames, type SurfaceId, type WetZone } from '../vfx/surface.ts';
+
+export interface RayHit {
+  dist: number;
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  surface: SurfaceId;
+}
+
+export function newRayHit(): RayHit {
+  return { dist: -1, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: SURF_STONE };
+}
+
+function surfaceOfMesh(mesh: Mesh): SurfaceId {
+  const mat = mesh.material as { name?: string; metalness?: number } | { name?: string; metalness?: number }[] | undefined;
+  const m = Array.isArray(mat) ? mat[0] : mat;
+  const s = classifySurface(...surfaceNames(mesh.name, m?.name));
+  if (s === SURF_STONE && m && (m.metalness ?? 0) > 0.35) return SURF_METAL;
+  return s;
+}
 
 export class SoupBuilder {
   private chunks: Float32Array[] = [];
+  private surfChunks: Uint8Array[] = [];
   private total = 0;
+  surfaces: Uint8Array = new Uint8Array(0);
   private readonly v = new Vector3();
   private readonly m = new Matrix4();
   private readonly im = new Matrix4();
 
-  addMesh(mesh: Mesh): void {
+  addMesh(mesh: Mesh, surface: SurfaceId = surfaceOfMesh(mesh)): void {
     const g = mesh.geometry as BufferGeometry;
     const pos = g.getAttribute('position');
     if (!pos) return;
@@ -34,6 +60,7 @@ export class SoupBuilder {
       }
     }
     this.chunks.push(out);
+    this.surfChunks.push(new Uint8Array(out.length / 9).fill(surface));
     this.total += out.length;
   }
 
@@ -50,14 +77,24 @@ export class SoupBuilder {
       o += c.length;
     }
     this.chunks = [];
+    this.surfaces = new Uint8Array(this.total / 9);
+    let so = 0;
+    for (const c of this.surfChunks) {
+      this.surfaces.set(c, so);
+      so += c.length;
+    }
+    this.surfChunks = [];
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(all, 3));
+    g.userData.surfaces = this.surfaces;
     return new MeshBVH(g);
   }
 }
 
 export class BvhWorld implements CollisionWorld {
   readonly bvh: MeshBVH;
+  surfaces: Uint8Array | null = null;
+  readonly wetZones: WetZone[] = [];
   private readonly seg = new Line3();
   private readonly box = new Box3();
   private readonly tp = new Vector3();
@@ -65,8 +102,42 @@ export class BvhWorld implements CollisionWorld {
   private readonly dir = new Vector3();
   private readonly ray = new Ray();
 
-  constructor(bvh: MeshBVH) {
+  constructor(bvh: MeshBVH, surfaces: Uint8Array | null = (bvh.geometry.userData.surfaces as Uint8Array | undefined) ?? null) {
     this.bvh = bvh;
+    this.surfaces = surfaces;
+  }
+
+  raycastHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number, out: RayHit): boolean {
+    this.ray.origin.set(ox, oy, oz);
+    this.ray.direction.set(dx, dy, dz);
+    const hit = this.bvh.raycastFirst(this.ray, DoubleSide, 0, far);
+    if (!hit) {
+      out.dist = -1;
+      return false;
+    }
+    out.dist = hit.distance;
+    out.x = hit.point.x;
+    out.y = hit.point.y;
+    out.z = hit.point.z;
+    const n = hit.face?.normal;
+    if (n) {
+      const flip = n.x * dx + n.y * dy + n.z * dz > 0 ? -1 : 1;
+      out.nx = n.x * flip;
+      out.ny = n.y * flip;
+      out.nz = n.z * flip;
+    } else {
+      out.nx = -dx;
+      out.ny = -dy;
+      out.nz = -dz;
+    }
+    let surf: SurfaceId = SURF_STONE;
+    const idx = this.bvh.geometry.index;
+    if (this.surfaces && idx && hit.faceIndex !== undefined && hit.faceIndex !== null) {
+      const tri = Math.floor(idx.getX(hit.faceIndex * 3) / 3);
+      surf = (this.surfaces[tri] ?? SURF_STONE) as SurfaceId;
+    }
+    out.surface = surf;
+    return true;
   }
 
   pushOut(p: MutV3, radius: number, bottom: number, top: number): void {

@@ -1,4 +1,4 @@
-import type { CharacterResult as ForgeCharacterResult, GenerateResult } from '@oh/shared';
+import { DEFAULT_MODE, type CharacterResult as ForgeCharacterResult, type GenerateResult } from '@oh/shared';
 import { DbConnection } from '../../bindings/index.ts';
 import { Signal } from '../core/signal.ts';
 import { forgeCharacterStream, forgeHealth, forgeStream } from './forgeHttp.ts';
@@ -308,7 +308,7 @@ export class StdbBridge implements UiBridge {
 
   private async joinMap(mapId: MapId, mode: GameMode | null): Promise<MatchSummary> {
     const conn = this.live();
-    await conn.reducers.joinMatch({ mapId, spawnHint: 0 });
+    await conn.reducers.joinMatchMode({ mapId, mode: mode ?? DEFAULT_MODE, spawnHint: 0 });
     await this.until(() => {
       const me = this.mine();
       return !!me && me.matchId !== 0 && this.matchRows().some(m => m.id === me.matchId && m.mapId === mapId);
@@ -333,7 +333,7 @@ export class StdbBridge implements UiBridge {
   async joinMatch(id: string): Promise<MatchSummary> {
     const m = this.matches.get().find(s => s.id === id);
     if (!m) throw new Error('That match has ended.');
-    return this.joinMap(m.mapId, null);
+    return this.joinMap(m.mapId, m.mode);
   }
 
   async setReady(ready: boolean): Promise<void> {
@@ -418,7 +418,7 @@ export class StdbBridge implements UiBridge {
 
   async forgeCharacter(prompt: string, onEvent: (ev: CharacterEvent) => void, signal: AbortSignal): Promise<CharacterResult> {
     const res = await forgeCharacterStream(this.opts.forgeBase ?? '', { prompt, ...(this.me ? { owner: this.me } : {}) }, ev => {
-      if (ev.type === 'status') onEvent({ type: 'status', message: ev.message });
+      if (ev.type === 'status') onEvent({ type: 'status', message: ev.message, ...(ev.stage ? { stage: ev.stage } : {}), ...(ev.image ? { image: ev.image } : {}) });
       else if (ev.type === 'error') onEvent({ type: 'error', message: ev.message });
     }, signal);
     this.forgedCharacters.set(res.id, res);

@@ -1,7 +1,7 @@
-import { clampWeapon, type ForgeEvent, type GenerateResult, normalizePrompt } from '@oh/shared';
+import { clampWeapon, type ForgeEvent, type ForgeStatusEvent, type GenerateResult, normalizePrompt } from '@oh/shared';
 import { Signal } from '../core/signal.ts';
 import { forgeHealth, forgeStream } from './forgeHttp.ts';
-import { BOT_NAMES, characterName, hashString, mockLook, mockWeaponStats, STARTER_CHARACTERS, STARTER_WEAPONS } from './mockData.ts';
+import { BOT_NAMES, characterName, hashString, mockConceptImage, mockLook, mockWeaponStats, STARTER_CHARACTERS, STARTER_WEAPONS } from './mockData.ts';
 import type {
   Capabilities,
   CharacterEvent,
@@ -29,6 +29,7 @@ export interface MockOptions {
   failConnect?: boolean;
   storage?: Storage | null;
   useForgeService?: boolean;
+  forgeStepMs?: number;
 }
 
 const MOCK_CAPS: Capabilities = {
@@ -210,10 +211,23 @@ export class MockBridge implements UiBridge {
 
   private async localForge(req: ForgeRequest, onEvent: (ev: ForgeEvent) => void, signal: AbortSignal): Promise<GenerateResult> {
     const started = performance.now();
-    const stages = ['accepted', 'painting a concept image', 'generating with kit (mock)', 'fitting parts'];
-    for (const message of stages) {
-      onEvent({ type: 'status', message });
-      await sleep(220, signal);
+    const step = this.opts.forgeStepMs ?? 160;
+    const stages: ForgeStatusEvent[] = [
+      { type: 'status', message: 'accepted', stage: 'accepted' },
+      { type: 'status', message: 'painting a concept image', stage: 'concept' },
+      { type: 'status', message: 'concept painted (mock)', stage: 'concept', image: mockConceptImage(req.prompt, 'weapon') },
+      { type: 'status', message: 'generating with img3d-fal (mock)', stage: 'script' },
+      { type: 'status', message: 'fal upload', stage: 'script' },
+      { type: 'status', message: 'fal queued (queue 1)', stage: 'script' },
+      { type: 'status', message: 'fal in_progress', stage: 'script' },
+      { type: 'status', message: 'fal completed', stage: 'script' },
+      { type: 'status', message: 'fal download', stage: 'script' },
+      { type: 'status', message: 'fal postprocess', stage: 'script' },
+      { type: 'status', message: 'fal mesh 24000 -> 900 tris', stage: 'optimize' },
+    ];
+    for (const ev of stages) {
+      onEvent(ev);
+      await sleep(ev.message === 'fal in_progress' ? step * 3 : step, signal);
     }
     if (/\bfail\b/i.test(req.prompt)) {
       onEvent({ type: 'error', message: 'The forge could not build that. Try a different prompt.' });
@@ -282,10 +296,18 @@ export class MockBridge implements UiBridge {
   }
 
   async forgeCharacter(prompt: string, onEvent: (ev: CharacterEvent) => void, signal: AbortSignal): Promise<CharacterResult> {
-    const stages = ['accepted', 'sketching the silhouette', 'stitching the outfit', 'fitting to the fixed hitbox'];
-    for (const message of stages) {
-      onEvent({ type: 'status', message });
-      await sleep(200, signal);
+    const step = this.opts.forgeStepMs ?? 160;
+    const stages: CharacterEvent[] = [
+      { type: 'status', message: 'accepted', stage: 'accepted' },
+      { type: 'status', message: 'painting a concept image', stage: 'concept' },
+      { type: 'status', message: 'concept painted (mock)', stage: 'concept', image: mockConceptImage(prompt, 'character') },
+      { type: 'status', message: 'sketching the silhouette', stage: 'script' },
+      { type: 'status', message: 'stitching the outfit', stage: 'script' },
+      { type: 'status', message: 'fitting to the fixed hitbox', stage: 'optimize' },
+    ];
+    for (const ev of stages) {
+      onEvent(ev);
+      await sleep(ev.type === 'status' && ev.message === 'stitching the outfit' ? step * 3 : step, signal);
     }
     if (/\bfail\b/i.test(prompt)) {
       onEvent({ type: 'error', message: 'The tailor gave up on that one. Try a different prompt.' });

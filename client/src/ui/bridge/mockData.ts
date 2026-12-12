@@ -88,3 +88,40 @@ export const STARTER_CHARACTERS: OwnedCharacter[] = [
 ];
 
 export const BOT_NAMES = ['Biscuit', 'Waffles', 'Mochi', 'Pretzel', 'Nugget', 'Pickles', 'Dumpling', 'Toast', 'Bean', 'Crumpet'];
+
+export function mockConceptImage(prompt: string, kind: 'weapon' | 'character'): string {
+  const p = normalizePrompt(prompt);
+  const r = rng(hashString(`${kind}:${p}`));
+  const ink = '#ece4d6';
+  const tint = '#8a5cff';
+  const warm = '#f26b3f';
+  let art: string;
+  if (kind === 'character') {
+    const look = mockLook(prompt);
+    art = [
+      `<ellipse cx="320" cy="300" rx="120" ry="90" fill="${look.outfit}" stroke="${ink}" stroke-width="4"/>`,
+      `<path d="M240 170 L262 92 L300 158 Z" fill="${look.fur}" stroke="${ink}" stroke-width="4"/>`,
+      `<path d="M400 170 L378 92 L340 158 Z" fill="${look.fur}" stroke="${ink}" stroke-width="4"/>`,
+      `<ellipse cx="320" cy="190" rx="92" ry="70" fill="${look.fur}" stroke="${ink}" stroke-width="4"/>`,
+      `<ellipse cx="320" cy="228" rx="40" ry="26" fill="${ink}" opacity="0.85"/>`,
+      `<circle cx="288" cy="182" r="9" fill="${look.eyes}"/><circle cx="352" cy="182" r="9" fill="${look.eyes}"/>`,
+      `<path d="M228 310 q92 ${40 + Math.round(r() * 30)} 184 0" fill="none" stroke="${look.accent}" stroke-width="10" stroke-linecap="round"/>`,
+    ].join('');
+  } else {
+    const len = 260 + Math.round(r() * 140);
+    const barrel = 80 + Math.round(r() * 120);
+    const x0 = Math.round((640 - len - barrel) / 2);
+    const y0 = 170 + Math.round(r() * 30);
+    art = [
+      `<rect x="${x0}" y="${y0}" width="${len}" height="${54 + Math.round(r() * 20)}" rx="10" fill="#2a2236" stroke="${ink}" stroke-width="4"/>`,
+      `<rect x="${x0 + len - 6}" y="${y0 + 14}" width="${barrel}" height="18" rx="6" fill="#3a3046" stroke="${ink}" stroke-width="4"/>`,
+      `<path d="M${x0 + 60} ${y0 + 60} l-22 ${90 + Math.round(r() * 30)} h48 l14 -${70 + Math.round(r() * 20)} z" fill="#2a2236" stroke="${ink}" stroke-width="4"/>`,
+      `<rect x="${x0 + Math.round(len * 0.45)}" y="${y0 + 60}" width="34" height="${60 + Math.round(r() * 40)}" rx="6" fill="${warm}" stroke="${ink}" stroke-width="4"/>`,
+      `<path d="M${x0} ${y0 + 10} l-${50 + Math.round(r() * 30)} 20 v40 l50 4 z" fill="#2a2236" stroke="${ink}" stroke-width="4"/>`,
+      `<circle cx="${x0 + Math.round(len * 0.7)}" cy="${y0 + 26}" r="10" fill="${tint}"/>`,
+    ].join('');
+  }
+  const grid = Array.from({ length: 9 }, (_, i) => `<path d="M0 ${48 * (i + 1)} H640" stroke="${ink}" stroke-opacity="0.05"/>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480"><rect width="640" height="480" fill="#110d17"/>${grid}${art}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}

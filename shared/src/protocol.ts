@@ -77,6 +77,7 @@ export interface ForgeStatusEvent {
   stage?: ForgeStage;
   round?: number;
   generator?: GeneratorId;
+  image?: string;
 }
 
 export type ForgeEventOf<R> = ForgeStatusEvent | { type: 'done'; result: R } | { type: 'error'; message: string };

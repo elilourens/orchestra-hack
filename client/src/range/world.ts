@@ -61,7 +61,7 @@ export function textSprite(text: string, color = '#f4e7c8', bg = 'rgba(20,12,10,
   g.lineWidth = 4;
   g.strokeRect(8, 16, 240, 96);
   g.fillStyle = color;
-  g.font = 'bold 56px system-ui, sans-serif';
+  g.font = "bold 56px 'Schibsted Grotesk', system-ui, sans-serif";
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, 128, 66);

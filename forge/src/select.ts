@@ -61,6 +61,7 @@ export interface RunOptions {
   ctx: Omit<GeneratorContext, 'concept'>;
   wantConcept: boolean;
   getConcept: () => Promise<ConceptImage | null>;
+  onConcept?: (concept: ConceptImage) => void;
   status?: (msg: string) => void;
 }
 
@@ -86,6 +87,7 @@ export async function runWithFallback(prompt: string, o: RunOptions): Promise<Fa
       conceptTried = true;
       say('concept', 'painting a concept image');
       concept = await o.getConcept();
+      if (concept) o.onConcept?.(concept);
     }
     if (gen.concept === 'required' && !concept) {
       fallbackFrom.push(gen.id);

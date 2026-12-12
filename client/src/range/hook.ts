@@ -1,6 +1,7 @@
 import { ZOMBIE_TIERS } from '@oh/shared';
 import type { RangeApp, ShotReport } from './app.ts';
 import type { ZombieTier } from './targets.ts';
+import type { VfxOptions } from '../vfx/settings.ts';
 
 export interface RangeHook {
   readonly ready: boolean;
@@ -19,6 +20,11 @@ export interface RangeHook {
   clearNumbers(): void;
   frameStats(): unknown;
   resetFrameStats(): void;
+  vfx(): unknown;
+  setVfx(o: Partial<VfxOptions>): unknown;
+  vfxTimeScale(s: number): void;
+  vfxStep(dt: number): void;
+  look(yaw: number, pitch: number): void;
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -97,6 +103,22 @@ export function installRangeHook(app: RangeApp): RangeHook {
     },
     frameStats() {
       return app.frameStats();
+    },
+    vfx() {
+      return app.vfx.stats();
+    },
+    vfxTimeScale(s) {
+      app.vfx.timeScale = Math.max(0, Math.min(4, s));
+    },
+    vfxStep(dt) {
+      app.vfx.step(dt);
+    },
+    setVfx(o) {
+      app.vfx.setOptions(o);
+      return app.vfx.stats();
+    },
+    look(yaw, pitch) {
+      app.look(yaw, pitch);
     },
     resetFrameStats() {
       app.resetFrameStats();

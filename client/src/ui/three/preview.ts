@@ -61,11 +61,11 @@ export class Preview {
     this.spin = opts.turntable;
     this.fallback = h('p', { class: 'ui-preview-fallback', hidden: true }, '3D preview is not available on this device. The stats below are what counts.');
     this.el = h('div', { class: 'ui-preview', testid: opts.testid }, this.fallback);
-    this.scene.add(new THREE.HemisphereLight(0xe8d6bc, 0x1a0d0b, 1.4));
+    this.scene.add(new THREE.HemisphereLight(0xece4d6, 0x120d1a, 1.5));
     const key = new THREE.DirectionalLight(0xffe2c0, 2.4);
     key.position.set(2.5, 3, 2);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0xc23a2c, 2.2);
+    const rim = new THREE.DirectionalLight(0x8a5cff, 2.2);
     rim.position.set(-2.5, 1.2, -2.5);
     this.scene.add(rim);
     this.floor = new THREE.Mesh(new THREE.CircleGeometry(1.25, 48), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));

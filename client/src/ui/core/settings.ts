@@ -3,7 +3,7 @@ import { Signal } from './signal.ts';
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 export type MotionPref = 'system' | 'reduce' | 'full';
 
-export const ACTIONS = ['forward', 'back', 'left', 'right', 'jump', 'crouch', 'sprint', 'reload', 'interact', 'primary', 'secondary', 'scoreboard'] as const;
+export const ACTIONS = ['forward', 'back', 'left', 'right', 'jump', 'crouch', 'sprint', 'reload', 'interact', 'primary', 'secondary', 'scoreboard', 'forge'] as const;
 export type Action = (typeof ACTIONS)[number];
 
 export const ACTION_LABELS: Record<Action, string> = {
@@ -19,6 +19,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   primary: 'Primary weapon',
   secondary: 'Secondary weapon',
   scoreboard: 'Scoreboard',
+  forge: 'Forge in match',
 };
 
 export const DEFAULT_KEYS: Record<Action, string> = {
@@ -34,6 +35,7 @@ export const DEFAULT_KEYS: Record<Action, string> = {
   primary: 'Digit1',
   secondary: 'Digit2',
   scoreboard: 'Tab',
+  forge: 'KeyF',
 };
 
 export interface QualityProfile {

@@ -27,7 +27,8 @@
 
   .ui-quality-row dd {
     margin: 0;
-    font: 600 var(--fs-md) / 1.2 var(--font-num);
+    font: 800 var(--fs-lg) / 1.2 var(--font-hud);
+    letter-spacing: 0.02em;
   }
 
   .ui-keylist {
@@ -61,7 +62,7 @@
     border-radius: var(--r-control);
     background: var(--bg-0);
     color: var(--fg);
-    font: 600 var(--fs-sm) / 1 var(--font-num);
+    font: 700 var(--fs-sm) / 1 var(--font-body);
     cursor: pointer;
     transition: border-color var(--t1) var(--ease-out);
   }
@@ -69,13 +70,13 @@
   .ui-keycap:hover { border-color: var(--fg-mute); }
   .ui-keycap:active { transform: translateY(1px); border-bottom-width: 2px; }
   .ui-keycap[aria-pressed='true'] {
-    border-color: var(--amber);
-    color: var(--amber);
+    border-color: var(--warn);
+    color: var(--warn);
     font-family: var(--font-body);
   }
 
   .ui-keys-notice { min-height: 1.4em; }
-  .ui-keys-notice[data-clash] { color: var(--amber); }
+  .ui-keys-notice[data-clash] { color: var(--warn); }
 
   .ui-settings-saved {
     flex: 1 1 160px;

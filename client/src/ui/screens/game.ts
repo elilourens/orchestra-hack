@@ -6,6 +6,9 @@ import type { EndOfMatch } from '../bridge/types.ts';
 import type { HudState } from '../game/types.ts';
 import { Hud } from './hud.ts';
 import { DeathScreen, EndScreen, PauseMenu, Scoreboard } from './overlays.ts';
+import { ForgeJob } from './forgeJob.ts';
+import { HudForge } from './hudForge.ts';
+import { PauseForge } from './pauseForge.ts';
 
 interface MockControls {
   fire(): void;
@@ -60,6 +63,7 @@ export function gameScreen(ctx: UiContext): Screen {
 
   const leaveToMenu = async () => {
     leaving = true;
+    job.reset();
     scoreboard.hide();
     death.hide();
     if (pause.isOpen()) pause.close();
@@ -82,24 +86,26 @@ export function gameScreen(ctx: UiContext): Screen {
     onRangeExit: () => void leaveToMenu(),
   });
   const scoreboard = new Scoreboard(ctx);
+  const job = new ForgeJob(ctx.bridge);
+  const hudForge = new HudForge(ctx, job);
+  hud.forgeSlot.append(hudForge.el);
+  const pauseForge = new PauseForge(ctx, job, () => pause.close());
   const pause = new PauseMenu(ctx, {
     onLoadout: toLoadout,
     onLeave: () => void leaveToMenu(),
     onClosed: () => {
       setBehindInert(false);
+      hudForge.setSuppressed(false);
       if (!leaving && ctx.current() === 'game' && !end.isOpen()) {
         paused = false;
         ctx.game.setPaused(false);
       }
     },
-  });
+  }, pauseForge);
   const death = new DeathScreen(ctx, {
     onRespawn: () => ctx.game.respawn(),
     onLoadout: toLoadout,
-    onForge: () => {
-      if (pause.isOpen()) pause.close();
-      ctx.go('forge');
-    },
+    onForge: () => openPause(true),
     onLeave: () => void leaveToMenu(),
   });
   const end = new EndScreen(ctx, {
@@ -112,6 +118,11 @@ export function gameScreen(ctx: UiContext): Screen {
       void ctx.bridge.leaveMatch().catch(() => undefined);
       ctx.go('landing');
       ctx.go('loadout');
+    },
+    onForge: () => {
+      void ctx.bridge.leaveMatch().catch(() => undefined);
+      ctx.go('landing');
+      ctx.go('forge');
     },
     onMenu: () => {
       void ctx.bridge.leaveMatch().catch(() => undefined);
@@ -127,14 +138,20 @@ export function gameScreen(ctx: UiContext): Screen {
   const catcher = h('div', { class: 'hud-catcher ui-interactive', 'aria-hidden': 'true', hidden: true });
   const el = h('div', { class: 'ui-screen ui-game', testid: 'screen-game' }, catcher, hud.el, death.el, scoreboard.el, end.el);
 
-  const openPause = () => {
-    if (pause.isOpen() || end.isOpen() || ctx.current() !== 'game') return;
+  const openPause = (focusForge = false) => {
+    if (end.isOpen() || ctx.current() !== 'game') return;
+    if (pause.isOpen()) {
+      if (focusForge) pauseForge.focusPrompt();
+      return;
+    }
     scoreboard.hide();
     setBehindInert(true);
-    pause.open();
+    hudForge.setSuppressed(true);
+    pause.open(null, focusForge);
     paused = true;
     ctx.game.setPaused(true);
   };
+  hudForge.setOpenHandler(() => openPause(true));
 
   const showEnd = (e: EndOfMatch) => {
     if (lastEnd === e && end.isOpen()) return;
@@ -213,10 +230,17 @@ export function gameScreen(ctx: UiContext): Screen {
         }
       });
       scope.listen(window, 'blur', () => scoreboard.hide());
+      scope.listen(window, 'keydown', e => {
+        if (e.code !== ctx.settings.get().keys.forge || e.repeat || typingTarget(e) || end.isOpen() || pause.isOpen() || document.querySelector('dialog[open]')) return;
+        e.preventDefault();
+        if (hudForge.wantsKey()) hudForge.act();
+        else openPause(true);
+      });
       wireMockInput(ctx, catcher, scope, () => death.isOpen() || end.isOpen() || pause.isOpen());
     },
     leave() {
       scope.dispose();
+      hudForge.setSuppressed(false);
       setBehindInert(false);
       scoreboard.hide();
       death.hide();

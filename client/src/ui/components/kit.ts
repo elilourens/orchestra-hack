@@ -9,9 +9,10 @@ export interface ButtonOpts {
   label: Child;
   testid: string;
   onClick?: (e: MouseEvent) => void;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  variant?: 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
   icon?: IconName;
+  trail?: IconName;
   block?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
@@ -30,12 +31,14 @@ export function button(o: ButtonOpts): HTMLButtonElement {
       'data-variant': o.variant ?? 'secondary',
       'data-size': o.size ?? 'md',
       'data-block': o.block ? '' : undefined,
+      'data-trail': o.trail ? '' : undefined,
       disabled: o.disabled ?? false,
       'aria-label': o.ariaLabel,
       onclick: o.onClick,
     },
     o.icon ? icon(o.icon) : null,
     o.label,
+    o.trail ? icon(o.trail, 'ui-btn-trail') : null,
     o.kbd ? h('span', { class: 'ui-kbd', 'aria-hidden': 'true' }, o.kbd) : null,
   );
 }
@@ -68,12 +71,13 @@ export interface Segmented<T extends string> {
 export function segmented<T extends string>(o: { label: string; options: readonly SegOption<T>[]; value: T; testid: string; onChange: (v: T) => void; cls?: string }): Segmented<T> {
   let cur = o.value;
   const btns = new Map<T, HTMLButtonElement>();
-  const el = h('div', { class: cx('ui-seg', o.cls), role: 'radiogroup', 'aria-label': o.label, testid: o.testid });
+  const el = h('div', { class: cx('ui-seg', o.cls), role: 'radiogroup', 'aria-label': o.label, testid: o.testid, style: `--n: ${o.options.length}` }, h('span', { class: 'ui-seg-thumb', 'aria-hidden': 'true' }));
   const sync = () => {
     for (const [v, b] of btns) {
       b.setAttribute('aria-checked', String(v === cur));
       b.tabIndex = v === cur ? 0 : -1;
     }
+    el.style.setProperty('--at', String(Math.max(0, o.options.findIndex(x => x.value === cur))));
   };
   const choose = (v: T, focus: boolean) => {
     if (v !== cur) {
@@ -188,7 +192,7 @@ export function field(label: string, control: HTMLElement, hint?: string): HTMLE
   return h('div', { class: 'ui-field' }, h('label', { class: 'ui-label', for: id }, label), control, hint ? h('span', { class: 'ui-hint' }, hint) : null);
 }
 
-export function chip(text: Child, tone?: 'blood' | 'bile' | 'amber', testid?: string): HTMLElement {
+export function chip(text: Child, tone?: 'accent' | 'ok' | 'warn' | 'brand' | 'danger', testid?: string): HTMLElement {
   return h('span', { class: 'ui-chip', 'data-tone': tone, testid }, text);
 }
 
@@ -214,7 +218,16 @@ export interface Tabs<T extends string> {
 
 export function tabs<T extends string>(o: { label: string; items: readonly { value: T; label: string }[]; value: T; testid: string; render: (v: T) => HTMLElement }): Tabs<T> {
   const panelId = uid('tabpanel');
-  const tabsEl = h('div', { class: 'ui-tabs', role: 'tablist', 'aria-label': o.label, testid: o.testid });
+  const line = h('span', { class: 'ui-tabs-line', 'aria-hidden': 'true' });
+  const tabsEl = h('div', { class: 'ui-tabs', role: 'tablist', 'aria-label': o.label, testid: o.testid }, line);
+  const place = () => {
+    const b = btns.get(cur);
+    if (!b || !b.offsetWidth) return;
+    const w = Math.min(64, b.offsetWidth);
+    line.style.width = `${w}px`;
+    line.style.transform = `translateX(${b.offsetLeft + (b.offsetWidth - w) / 2}px)`;
+  };
+  new ResizeObserver(place).observe(tabsEl);
   const panel = h('div', { role: 'tabpanel', id: panelId, tabindex: '0', class: 'ui-tabpanel' });
   const btns = new Map<T, HTMLButtonElement>();
   let cur = o.value;
@@ -226,6 +239,7 @@ export function tabs<T extends string>(o: { label: string; items: readonly { val
     }
     panel.replaceChildren(o.render(v));
     panel.setAttribute('aria-labelledby', btns.get(v)?.id ?? '');
+    place();
     if (focus) btns.get(v)?.focus();
   };
   o.items.forEach((it, i) => {
@@ -253,6 +267,41 @@ export function statBar(o: { label: string; value: number; display: string; lo: 
   return h('div', { class: 'ui-statbar', 'data-tone': o.tone ?? 'neutral', testid: o.testid }, h('span', { class: 'ui-statbar-label ui-truncate' }, o.label), track, h('span', { class: 'ui-statbar-value' }, o.display));
 }
 
+export function segbar(count: number, testid?: string): { el: HTMLElement; set(done: number, active?: number): void } {
+  const segs = Array.from({ length: count }, () => h('span', { class: 'ui-segbar-seg' }, h('i')));
+  const el = h('div', { class: 'ui-segbar', testid, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(count), 'aria-valuenow': '0' }, ...segs);
+  return {
+    el,
+    set(done, active = -1) {
+      segs.forEach((s, i) => {
+        s.dataset.state = i < done ? 'done' : i === active ? 'active' : 'todo';
+      });
+      el.setAttribute('aria-valuenow', String(done));
+    },
+  };
+}
+
+export function faceStack(names: readonly string[], o: { max?: number; label: string; testid?: string; me?: string }): HTMLElement {
+  const max = o.max ?? 5;
+  const shown = names.slice(0, max);
+  const more = names.length - shown.length;
+  const faces = shown.map((n, i) => h('span', { class: 'ui-face', 'data-me': n === o.me ? '' : undefined, 'data-tone': String(toneOf(n)), style: `--i: ${i}`, title: n }, initialsOf(n)));
+  return h('span', { class: 'ui-facestack', role: 'img', 'aria-label': o.label, testid: o.testid }, ...faces, more > 0 ? h('span', { class: 'ui-facestack-more' }, `+${more}`) : null);
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const a = parts[0]?.[0] ?? '?';
+  const b = parts.length > 1 ? parts[parts.length - 1]![0] : parts[0]?.[1] ?? '';
+  return (a + b).toUpperCase();
+}
+
+function toneOf(name: string): number {
+  let x = 0;
+  for (const c of name) x = (x * 31 + c.charCodeAt(0)) % 997;
+  return x % 4;
+}
+
 export type StepState = 'todo' | 'active' | 'done' | 'error';
 
 export function steps(items: readonly { id: string; label: string }[], testid: string): { el: HTMLElement; set(states: Record<string, StepState>): void } {
@@ -274,4 +323,56 @@ export function steps(items: readonly { id: string; label: string }[], testid: s
       }
     },
   };
+}
+
+export interface PromptInput {
+  el: HTMLElement;
+  field: HTMLTextAreaElement;
+  send: HTMLButtonElement;
+  value(): string;
+  set(v: string): void;
+  sync(): void;
+}
+
+export function promptInput(o: { id: string; label: string; placeholder: string; testid: string; sendTestid: string; sendLabel: string; min?: number; rows?: number; onSubmit: (v: string) => void }): PromptInput {
+  const min = o.min ?? 3;
+  const field = h('textarea', { class: 'ui-prompt-field', id: o.id, testid: o.testid, rows: String(o.rows ?? 1), maxlength: '400', placeholder: o.placeholder, spellcheck: 'true', 'aria-label': o.label });
+  const send = h('button', { type: 'button', class: 'ui-prompt-send', testid: o.sendTestid, 'aria-label': o.sendLabel, title: o.sendLabel }, icon('up'));
+  const el = h('div', { class: 'ui-prompt' }, field, send);
+  const ready = () => field.value.trim().length >= min;
+  const sync = () => {
+    el.toggleAttribute('data-ready', ready());
+    send.disabled = !ready();
+  };
+  const submit = () => {
+    if (ready()) o.onSubmit(field.value.trim());
+  };
+  field.addEventListener('input', sync);
+  field.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  });
+  send.addEventListener('click', submit);
+  el.addEventListener('click', e => {
+    if (e.target === el) field.focus();
+  });
+  sync();
+  return {
+    el,
+    field,
+    send,
+    value: () => field.value.trim(),
+    set(v) {
+      field.value = v;
+      sync();
+    },
+    sync,
+  };
+}
+
+export function doneCard(o: { title: Child; body: Child; actions: HTMLElement[]; testid?: string }): HTMLElement {
+  const mark = svg('<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke-width="2"/><path d="M12.5 20.5l5 5 10-11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'ui-done-mark');
+  return h('div', { class: 'ui-done', role: 'status', testid: o.testid }, mark, h('p', { class: 'ui-done-title' }, o.title), h('p', { class: 'ui-done-body' }, o.body), h('div', { class: 'ui-done-actions' }, ...o.actions));
 }

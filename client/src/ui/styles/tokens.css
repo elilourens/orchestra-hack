@@ -10,55 +10,96 @@
 
     --bw: 1px;
     --pad: var(--s3);
-    --r-panel: 12px;
+    --r-panel: 14px;
     --r-region: max(calc(var(--r-panel) - var(--bw) - var(--pad)), calc(var(--r-panel) / 2));
-    --r-control: max(calc(var(--r-region) - var(--pad)), calc(var(--r-region) / 2));
+    --r-control: max(calc(var(--r-region) - var(--s1)), 6px);
     --r-pill: 999px;
 
-    --bg-0: #0a0808;
-    --bg-1: #131010;
-    --bg-2: #1b1615;
-    --bg-3: #241d1b;
-    --fg: #ebe4d8;
-    --fg-dim: #b9ae9f;
-    --fg-mute: #8f8577;
-    --region: color-mix(in srgb, var(--fg) 5%, transparent);
-    --region-hover: color-mix(in srgb, var(--fg) 9%, transparent);
-    --line: color-mix(in srgb, var(--fg) 13%, transparent);
-    --line-strong: color-mix(in srgb, var(--fg) 24%, transparent);
-    --blood: #9e2219;
-    --blood-hover: #b52a20;
-    --blood-press: #851c15;
-    --blood-text: #ec6a5f;
-    --bile: #a6c46a;
-    --amber: #ddb054;
-    --frost: #9fb7c9;
-    --focus: #f3cf7a;
-    --scrim: rgb(5 3 3 / 0.72);
+    --stone-50: #f4eee2;
+    --stone-100: #ece4d5;
+    --stone-300: #c9bfae;
+    --stone-400: #a39888;
+    --stone-600: #6c6358;
+    --stone-800: #3a342f;
 
-    --font-display: 'Iowan Old Style', 'Palatino Linotype', 'P052', 'URW Palladio L', 'Book Antiqua', Georgia, serif;
-    --font-body: system-ui, -apple-system, 'Segoe UI', 'Lato', 'Liberation Sans', sans-serif;
-    --font-num: ui-monospace, 'SF Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace;
+    --violet-100: #e6dcff;
+    --violet-200: #cdb8ff;
+    --violet-300: #b393ff;
+    --violet-400: #8a52ff;
+    --violet-500: #5a00d6;
+    --violet-600: #4a00b0;
+    --violet-700: #36007f;
+    --violet-900: #1f1236;
+
+    --coral-200: #ffc2ab;
+    --coral-300: #ff9e7d;
+    --coral-400: #f8805a;
+    --coral-500: #f26b3f;
+    --coral-600: #d6552b;
+    --coral-900: #3b1a12;
+
+    --bg-0: #110d17;
+    --bg-1: #19141f;
+    --bg-2: #221c29;
+    --bg-3: #2d2635;
+
+    --fg: var(--stone-50);
+    --fg-dim: var(--stone-300);
+    --fg-mute: var(--stone-400);
+    --ink: #170c07;
+
+    --region: color-mix(in srgb, var(--stone-50) 5%, transparent);
+    --region-hover: color-mix(in srgb, var(--stone-50) 9%, transparent);
+    --line: color-mix(in srgb, var(--stone-50) 12%, transparent);
+    --line-strong: color-mix(in srgb, var(--stone-50) 26%, transparent);
+
+    --violet: var(--violet-500);
+    --violet-hover: #6812f0;
+    --violet-press: var(--violet-600);
+    --violet-text: var(--violet-300);
+    --violet-tint: color-mix(in srgb, var(--violet-500) 22%, transparent);
+
+    --accent: var(--coral-500);
+    --accent-hover: var(--coral-400);
+    --accent-press: var(--coral-600);
+    --accent-text: var(--coral-300);
+    --accent-tint: color-mix(in srgb, var(--coral-500) 16%, transparent);
+
+    --danger: #ff7a7a;
+    --danger-fill: #b8243a;
+    --danger-tint: color-mix(in srgb, #ff5a5a 15%, transparent);
+    --success: #a8d68f;
+    --success-tint: color-mix(in srgb, #a8d68f 14%, transparent);
+    --warn: #f1c46b;
+    --warn-tint: color-mix(in srgb, #f1c46b 14%, transparent);
+    --info: #a9c3d6;
+
+    --focus: var(--coral-300);
+    --scrim: rgb(9 6 13 / 0.74);
+    --shadow-pop: 0 16px 40px -12px rgb(4 2 8 / 0.7);
+
+    --font-display: 'Schibsted Grotesk', 'Segoe UI', sans-serif;
+    --font-body: 'Schibsted Grotesk', 'Segoe UI', sans-serif;
+    --font-hud: 'Big Shoulders Display', 'Arial Narrow', Impact, sans-serif;
+    --font-cond: 'Big Shoulders Display', 'Arial Narrow', Impact, sans-serif;
 
     --fs-xs: 12px;
     --fs-sm: 13px;
     --fs-md: 15px;
     --fs-lg: 18px;
     --fs-xl: 24px;
-    --fs-2xl: clamp(28px, 4vw, 40px);
-    --fs-hero: clamp(44px, 9vw, 104px);
+    --fs-2xl: clamp(30px, 4.4vw, 44px);
+    --fs-hero: clamp(56px, 11vw, 132px);
 
     --t1: 120ms;
     --t2: 180ms;
     --t3: 260ms;
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
-    --ease-settle: cubic-bezier(0.3, 1.25, 0.5, 1);
+    --ease-settle: cubic-bezier(0.3, 1.3, 0.5, 1);
 
     --hit-min: 44px;
     --gutter: clamp(16px, 4vw, 40px);
     --content: 1200px;
-
-    --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   }
 }

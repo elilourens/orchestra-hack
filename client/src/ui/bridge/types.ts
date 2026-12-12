@@ -132,7 +132,7 @@ export interface CharacterResult {
   mode: 'live' | 'mock';
 }
 
-export type CharacterEvent = { type: 'status'; message: string } | { type: 'done'; result: CharacterResult } | { type: 'error'; message: string };
+export type CharacterEvent = { type: 'status'; message: string; stage?: string; image?: string } | { type: 'done'; result: CharacterResult } | { type: 'error'; message: string };
 
 export interface EndPlayerStats {
   id: string;

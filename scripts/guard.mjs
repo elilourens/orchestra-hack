@@ -61,6 +61,8 @@ const HASH_EXT = new Set(['.sh', '.bash', '.zsh', '.yaml', '.yml', '.py', '.toml
 const HASH_NAMES = new Set(['.gitignore', '.npmrc', '.gitattributes', '.dockerignore', '.editorconfig', '.nvmrc', 'Dockerfile', 'Makefile', '.prettierignore', '.eslintignore']);
 const BINARY_EXT = new Set(['.glb', '.png', '.jpg', '.jpeg', '.webp', '.ktx2', '.bin', '.gif', '.ico', '.woff', '.woff2', '.mp3', '.ogg', '.wav', '.mp4', '.zip', '.gz', '.tgz', '.hdr', '.exr', '.basis']);
 
+const LICENCE_TEXT = /(^|\/)(OFL|LICEN[CS]E|COPYING)[^/]*\.txt$/i;
+
 const problems = [];
 const report = (file, line, msg) => problems.push(`${file}${line ? `:${line}` : ''}: ${msg}`);
 
@@ -277,6 +279,10 @@ for (const file of files) {
   }
   const text = buf.toString('utf8');
   scanned++;
+  if (LICENCE_TEXT.test(file)) {
+    scanSecrets(file, text, 'licence text');
+    continue;
+  }
   scanDates(file, text, '');
   scanTokens(file, text);
   if (TS_EXT.has(ext)) scanTsLike(file, text, ext);

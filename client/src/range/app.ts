@@ -19,7 +19,10 @@ import {
   type WeaponStats,
 } from '@oh/shared';
 import { newMoveState, stepMove, type InputFrame } from '../game/controller.ts';
-import { Fx } from '../weapons/fx.ts';
+import { Vfx } from '../vfx/vfx.ts';
+import type { VfxProfile } from '../vfx/profile.ts';
+import { newRayHit } from '../map/collision.ts';
+import { addPuddle, type Puddle } from './puddle.ts';
 import { RecoilDriver } from '../weapons/recoil.ts';
 import { Viewmodel, loadWeaponGlb } from '../weapons/viewmodel.ts';
 import { spawnProjectiles, stepProjectile, traceHitscan, type Projectile, type ShotHit, type TargetPose } from './ballistics.ts';
@@ -79,7 +82,10 @@ export class RangeApp {
   readonly targets: Target[] = [];
   readonly recoil = new RecoilDriver();
   readonly viewmodel: Viewmodel;
-  readonly fx: Fx;
+  readonly vfx: Vfx;
+  private readonly puddles: Puddle[] = [];
+  private readonly rayHit = newRayHit();
+  private readonly tmpMuzzle = new Vector3();
   weapons: RangeWeapon[] = builtinWeapons();
   weapon: RangeWeapon;
   stats: WeaponStats;
@@ -136,8 +142,12 @@ export class RangeApp {
       this.targets.push(t);
       this.scene.add(t.group);
     }
-    this.fx = new Fx(this.scene);
+    this.vfx = new Vfx(this.scene, opts.quality === 'high' ? 'high' : 'low');
+    this.vfx.setWorld(this.world.world);
+    this.puddles.push(addPuddle(this.scene, this.world.world, -1.6, -7.5, 1.5, 1.0, 1), addPuddle(this.scene, this.world.world, 5.2, -14, 1.2, 0.8, 4));
+    this.vfx.setAtmosphere(this.scene.fog, 1, null);
     this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
+    this.vfx.attachViewmodel(this.viewmodel.scene);
     this.overlay = new RangeOverlay(overlayParent, opts.backHref);
     this.overlay.onPick = key => void this.equip(key);
     this.weapon = this.weapons[0]!;
@@ -221,6 +231,7 @@ export class RangeApp {
     this.glbLoaded = null;
     this.overlay.setRack(this.weapons, w.key);
     this.renderWeaponPanel();
+    this.vfx.emitWeapon(this.profile());
     if (w.glbUrl) {
       const ok = await this.viewmodel.setGlb(w.glbUrl, w.stats.weaponClass, w.muzzle);
       if (my === this.equipToken) this.glbLoaded = ok ? w.glbUrl : null;
@@ -235,6 +246,15 @@ export class RangeApp {
     const n = this.weapons.length;
     const next = this.weapons[(((i + step) % n) + n) % n];
     if (next) void this.equip(next.key);
+  }
+
+  profile(w: RangeWeapon = this.weapon): VfxProfile {
+    return this.vfx.profile({ name: w.name, stats: w.stats, key: w.key });
+  }
+
+  private profileByKey(key: string, stats: WeaponStats): VfxProfile {
+    const w = this.weapons.find(x => x.key === key);
+    return w ? this.profile(w) : this.vfx.profile({ name: stats.name, stats, key });
   }
 
   private renderWeaponPanel(): void {
@@ -441,11 +461,24 @@ export class RangeApp {
     this.shotsFired++;
     const report: ShotReport = { ...base, ok: true, reason: 'ok', seq, spreadDeg: spread };
     let result: Promise<ShotReport>;
+    const fx = this.profile();
+    this.vfx.viewmodelShot(fx, this.viewmodel.muzzlePoint(this.tmpMuzzle));
+    this.vfx.muzzleWorld(fx, mx, my, mz, dir.x, dir.y, dir.z, true);
     if (w.fireMode === 'hitscan') {
       const res = traceHitscan(w, eye, dir, spread, seq, this.poses(), this.wallCast);
+      let n = 0;
       for (const p of res.pellets) {
-        this.fx.tracer(mx, my, mz, p.end.x, p.end.y, p.end.z, true);
-        if (!p.hit) this.fx.impact(p.end.x, p.end.y, p.end.z);
+        this.vfx.tracer(fx, mx, my, mz, p.end.x, p.end.y, p.end.z, true);
+        if (p.hit || n >= 4) continue;
+        const ex = p.end.x - eye.x;
+        const ey = p.end.y - eye.y;
+        const ez = p.end.z - eye.z;
+        const d = Math.hypot(ex, ey, ez) || 1;
+        const r = this.rayHit;
+        if (this.world.world.raycastHit(eye.x, eye.y, eye.z, ex / d, ey / d, ez / d, d + 0.1, r)) {
+          this.vfx.impact(fx, r.x, r.y, r.z, r.nx, r.ny, r.nz, r.surface, ex / d, ey / d, ez / d, 1, true);
+          n++;
+        }
       }
       this.applyHits(res.hits, now, now);
       report.hits = res.hits;
@@ -471,6 +504,15 @@ export class RangeApp {
       if (!t || !t.alive || !t.enabled) continue;
       const head = h.zone === HIT_ZONE_HEAD && !h.splash;
       const killed = t.hit(h.damage, head, shotTime, now, this.distTo(t));
+      if (!h.splash || killed) {
+        const e = this.eye();
+        const dx = h.point.x - e.x;
+        const dy = h.point.y - e.y;
+        const dz = h.point.z - e.z;
+        const d = Math.hypot(dx, dy, dz) || 1;
+        if (t.kind === 'zombie') this.vfx.hitZombie(this.profile(), h.point.x, h.point.y, h.point.z, dx / d, dy / d, dz / d, head, killed, true);
+        else this.vfx.hitPlayer(this.profile(), h.point.x, h.point.y, h.point.z, dx / d, dy / d, dz / d, head, killed, true);
+      }
       this.overlay.damage(h.damage, h.splash ? 'splash' : head ? 'head' : 'body', t.id, h.point.x, h.point.y + 0.15, h.point.z, now);
       this.dpsLog.push({ t: now, dmg: h.damage });
       this.lastTarget = t;
@@ -502,7 +544,9 @@ export class RangeApp {
           keep.push(p);
           continue;
         }
-        this.fx.impact(imp.point.x, imp.point.y, imp.point.z);
+        const pfx = this.profileByKey(p.weaponKey, p.w);
+        if (p.w.splashRadius > 0) this.vfx.explode(pfx, imp.point.x, imp.point.y, imp.point.z, p.w.splashRadius);
+        else if (!imp.hits.some(x => !x.splash)) this.vfx.projectileImpact(pfx, imp.point.x, imp.point.y, imp.point.z, p.vx, p.vy, p.vz, 0);
         const waiter = this.waiters.get(p.seq);
         const shotTime = waiter ? now - p.age * 1000 : now;
         this.applyHits(imp.hits, shotTime, now);
@@ -626,8 +670,8 @@ export class RangeApp {
     this.camera.position.set(this.move.pos.x, this.move.pos.y + eyeHeight(this.move.crouch), this.move.pos.z);
     this.camera.rotation.set(this.move.pitch, this.move.yaw, 0);
     this.camera.updateMatrixWorld();
-    this.fx.update(dt);
-    this.fx.finishProjectiles(this.syncProjectiles());
+    this.vfx.update(dt, this.camera);
+    this.vfx.finishProjectiles(this.syncProjectiles(dt));
     const k = this.keys;
     const moving = k.has('KeyW') || k.has('KeyA') || k.has('KeyS') || k.has('KeyD') ? 1 : 0;
     this.viewmodel.update(dt, moving);
@@ -646,11 +690,12 @@ export class RangeApp {
     this.render();
   }
 
-  private syncProjectiles(): number {
+  private syncProjectiles(dt: number): number {
     let i = 0;
     for (const p of this.projectiles) {
-      if (i >= this.fx.maxProjectiles) break;
-      this.fx.setProjectile(i++, p.x, p.y, p.z);
+      if (i >= this.vfx.maxProjectiles) break;
+      this.vfx.projectile(i, this.profileByKey(p.weaponKey, p.w), p.x, p.y, p.z, p.vx, p.vy, p.vz, dt, (p.id % 97) / 97);
+      i++;
     }
     return i;
   }
@@ -659,6 +704,7 @@ export class RangeApp {
     const r = this.renderer;
     r.info.autoReset = false;
     r.info.reset();
+    this.vfx.applyShake(this.camera);
     r.setRenderTarget(null);
     r.render(this.scene, this.camera);
     const prev = r.autoClear;
@@ -671,6 +717,8 @@ export class RangeApp {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     for (const t of this.targets) t.dispose();
+    for (const p of this.puddles) p.dispose();
+    this.vfx.dispose();
     this.world.dispose();
     this.overlay.dispose();
     this.renderer.dispose();

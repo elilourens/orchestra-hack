@@ -1,3 +1,5 @@
+import '../ui/styles/fonts.css';
+import '../ui/styles/tokens.css';
 import './range.css';
 import { readConfig } from '../config.ts';
 import { RangeApp } from './app.ts';

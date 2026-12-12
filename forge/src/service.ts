@@ -30,7 +30,7 @@ import { primitivesGenerator } from './generators/primitives.ts';
 import { kitGenerator } from './kit/index.ts';
 import { FORGE_ROOT } from './kit/manifest.ts';
 import { planGenerators, runWithFallback, supportsKind } from './select.ts';
-import type { CostLog, GeneratedWeapon, WeaponGenerator } from './types.ts';
+import type { ConceptImage, CostLog, GeneratedWeapon, WeaponGenerator } from './types.ts';
 
 export const MAX_PROMPT = 400;
 
@@ -58,6 +58,8 @@ export interface ValidRequest {
   noCache: boolean;
   owner: string | undefined;
 }
+
+const CONCEPT_PREVIEW_MAX_BYTES = 1_500_000;
 
 export type StatusCallback = (message: string, ev: ForgeStatusEvent) => void;
 
@@ -162,13 +164,19 @@ export class ForgeService {
       if (round !== undefined) ev.round = round;
       onStatus?.(ev.message, ev);
     };
-    return { log, stage };
+    const concept = (img: ConceptImage): void => {
+      if (img.data.length > CONCEPT_PREVIEW_MAX_BYTES) return;
+      const ev: ForgeStatusEvent = { type: 'status', message: `concept painted (${img.provider})`, stage: 'concept', image: `data:${img.mime};base64,${Buffer.from(img.data).toString('base64')}` };
+      onStatus?.(ev.message, ev);
+    };
+    return { log, stage, concept };
   }
 
   private async produce(kind: AssetKind, prompt: string, requested: GeneratorId, wantConcept: boolean, onStatus?: StatusCallback, cancel?: AbortSignal): Promise<Outcome> {
     const signal = cancel ? AbortSignal.any([this.shutdown.signal, cancel]) : this.shutdown.signal;
-    const { log, stage } = this.emitter(prompt, onStatus);
+    const { log, stage, concept } = this.emitter(prompt, onStatus);
     const out = await runWithFallback(prompt, {
+      onConcept: concept,
       requested,
       generators: this.generators,
       ctx: { mock: this.mock, env: this.env, log, signal, costs: this.costs, kind, stage },

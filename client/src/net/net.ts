@@ -82,6 +82,7 @@ export interface WeaponView {
   generator: string;
   isPreset: boolean;
   owner: string;
+  prompt: string;
 }
 
 export interface LocalPoseView {
@@ -124,12 +125,16 @@ export interface ShotView {
 export interface ProjectileView {
   id: bigint;
   owner: string;
+  weaponId: bigint;
   x: number;
   y: number;
   z: number;
   vx: number;
   vy: number;
   vz: number;
+  sx: number;
+  sy: number;
+  sz: number;
   recvMs: number;
 }
 
@@ -182,6 +187,7 @@ export class Net {
   private readonly weaponL: Listener<WeaponView>[] = [];
   private readonly playerL: Listener<PlayerView>[] = [];
   private readonly zombieHitL: Listener<ZombieHitView>[] = [];
+  private readonly projectileGoneL: Listener<ProjectileView>[] = [];
   private readonly disconnectL: (() => void)[] = [];
   private readonly teleportSeqs = new Map<string, number>();
   private scopeHandle: { unsubscribe(): void } | null = null;
@@ -202,6 +208,10 @@ export class Net {
 
   onLocalPose(cb: Listener<LocalPoseView>): void {
     this.localPoseL.push(cb);
+  }
+
+  onProjectileGone(cb: Listener<ProjectileView>): void {
+    this.projectileGoneL.push(cb);
   }
 
   onWeapon(cb: Listener<WeaponView>): void {
@@ -336,7 +346,10 @@ export class Net {
     db.projectile.onInsert((_c, r) => this.upsertProjectile(r));
     db.projectile.onUpdate((_c, _o, r) => this.upsertProjectile(r));
     db.projectile.onDelete((_c, r) => {
-      this.projectiles.delete(r.id.toString());
+      const k = r.id.toString();
+      const last = this.projectiles.get(k);
+      this.projectiles.delete(k);
+      if (last) for (const l of this.projectileGoneL) l(last);
     });
     db.match.onInsert((_c, m) => {
       this.matches.set(m.id, { id: m.id, mapId: m.mapId, mode: m.mode });
@@ -420,14 +433,14 @@ export class Net {
     for (const l of this.playerL) l(v);
   }
 
-  private upsertWeapon(r: { id: bigint; name: string; statsJson: string; glbUrl: string; generator: string; isPreset: boolean; owner: Identity }): void {
+  private upsertWeapon(r: { id: bigint; name: string; statsJson: string; glbUrl: string; generator: string; isPreset: boolean; owner: Identity; prompt: string }): void {
     let stats: WeaponStats;
     try {
       stats = clampWeapon(JSON.parse(r.statsJson));
     } catch {
       stats = presetWeapon('pistol');
     }
-    const v: WeaponView = { id: r.id, name: r.name, stats, glbUrl: r.glbUrl, generator: r.generator, isPreset: r.isPreset, owner: hex(r.owner) };
+    const v: WeaponView = { id: r.id, name: r.name, stats, glbUrl: r.glbUrl, generator: r.generator, isPreset: r.isPreset, owner: hex(r.owner), prompt: r.prompt };
     this.weapons.set(r.id.toString(), v);
     for (const l of this.weaponL) l(v);
   }
@@ -457,9 +470,11 @@ export class Net {
     buf.push(serverMs, r.x, r.y, r.z, r.yaw, r.pitch, r.flags);
   }
 
-  private upsertProjectile(r: { id: bigint; owner: Identity; matchId: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }): void {
+  private upsertProjectile(r: { id: bigint; owner: Identity; weaponId: bigint; matchId: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }): void {
     if (r.matchId !== this.localMatchId) return;
-    this.projectiles.set(r.id.toString(), { id: r.id, owner: hex(r.owner), x: r.x, y: r.y, z: r.z, vx: r.vx, vy: r.vy, vz: r.vz, recvMs: performance.now() });
+    const k = r.id.toString();
+    const prev = this.projectiles.get(k);
+    this.projectiles.set(k, { id: r.id, owner: hex(r.owner), weaponId: r.weaponId, x: r.x, y: r.y, z: r.z, vx: r.vx, vy: r.vy, vz: r.vz, sx: prev ? prev.sx : r.x, sy: prev ? prev.sy : r.y, sz: prev ? prev.sz : r.z, recvMs: performance.now() });
   }
 
   private upsertCharacter(r: { id: bigint; owner: Identity; name: string; glbUrl: string; generator: string; prompt: string }): void {

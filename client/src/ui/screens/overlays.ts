@@ -4,6 +4,9 @@ import { button, icon } from '../components/kit.ts';
 import { confirmDialog, createDialog, type DialogHandle } from '../components/dialog.ts';
 import { mapInfo, modeInfo, type EndOfMatch, type GameMode, type MapId } from '../bridge/types.ts';
 import type { DeathInfo, ScoreRow } from '../game/types.ts';
+import type { PauseForge } from './pauseForge.ts';
+import { actAction, ctaButton, fitFigure, note } from '../components/vault.ts';
+import { keyLabel } from '../core/settings.ts';
 
 export function sortScores(rows: readonly ScoreRow[]): ScoreRow[] {
   return [...rows].sort((a, b) => b.kills + b.zombieKills - (a.kills + a.zombieKills) || a.deaths - b.deaths || a.name.localeCompare(b.name));
@@ -61,7 +64,7 @@ export class Scoreboard {
   constructor(ctx: UiContext) {
     this.ctx = ctx;
     const titleId = uid('sb');
-    this.head = h('p', { class: 'ui-smallcaps' });
+    this.head = h('p', { class: 'ui-dim' });
     this.slot = h('div');
     this.el = h(
       'section',
@@ -107,21 +110,35 @@ export class PauseMenu {
   private readonly sbBtn: HTMLButtonElement;
   private readonly leaveBtn: HTMLButtonElement;
   private readonly resumeBtn: HTMLButtonElement;
+  private readonly liveNote: HTMLElement;
+  private readonly forge: PauseForge;
   private range = false;
   private sbUnsub: (() => void) | null = null;
 
-  constructor(ctx: UiContext, hd: PauseHandlers) {
+  constructor(ctx: UiContext, hd: PauseHandlers, forge: PauseForge) {
     this.ctx = ctx;
+    this.forge = forge;
     this.sbSlot = h('div', { class: 'ov-pause-sb', hidden: true });
-    this.resumeBtn = button({ label: 'Resume', icon: 'play', variant: 'primary', size: 'lg', block: true, testid: 'pause-resume', kbd: 'Esc', onClick: () => this.dialog.close() });
-    this.sbBtn = button({ label: 'Scoreboard', icon: 'users', block: true, testid: 'pause-scoreboard', onClick: () => this.toggleScores() });
+    this.liveNote = note('Match still running', { testid: 'pause-live', tone: 'var(--success)' });
+    this.resumeBtn = ctaButton({ label: [h('span', null, 'Resume'), h('kbd', { class: 'vx-key ov-pause-esc' }, 'Esc')], testid: 'pause-resume', size: 'hero', cls: 'ov-pause-resume', onClick: () => this.dialog.close() });
+    this.resumeBtn.setAttribute('aria-keyshortcuts', 'Escape');
+    const tone = (i: number) => (i % 2 ? 'var(--violet-400)' : 'var(--accent)');
+    const settingsBtn = actAction({ testid: 'pause-settings', label: 'Settings', index: '01', side: '', figure: 'Settings', cap: 'Controls, sound and picture.', tone: tone(0), onClick: e => ctx.openSettings(e.currentTarget as Element) });
+    const loadoutBtn = actAction({ testid: 'pause-loadout', label: 'Loadout', index: '02', side: '', figure: 'Loadout', cap: 'Swap weapons and your corgi.', tone: tone(1), onClick: () => hd.onLoadout() });
+    this.sbBtn = actAction({ testid: 'pause-scoreboard', label: 'Scoreboard', index: '03', side: keyLabel(ctx.settings.get().keys.scoreboard), figure: 'Scores', cap: 'Who is ahead right now.', tone: tone(0), onClick: () => this.toggleScores() });
     this.sbBtn.setAttribute('aria-expanded', 'false');
-    this.leaveBtn = button({
-      label: 'Leave match',
-      icon: 'door',
-      variant: 'danger',
-      block: true,
+    const sbKey = this.sbBtn.querySelector('.vx-act-top > span');
+    ctx.settings.value.subscribe(s => {
+      if (sbKey) sbKey.textContent = keyLabel(s.keys.scoreboard);
+    });
+    this.leaveBtn = actAction({
       testid: 'pause-leave',
+      label: 'Leave match',
+      index: '04',
+      side: '',
+      figure: 'Leave',
+      cap: 'Back to the main menu.',
+      tone: 'var(--danger-fill)',
       onClick: async e => {
         const ok = await confirmDialog(
           ctx.root,
@@ -133,41 +150,52 @@ export class PauseMenu {
         if (ok) hd.onLeave();
       },
     });
+    this.leaveBtn.dataset.tone = 'danger';
     this.dialog = createDialog({
       title: 'Paused',
       testid: 'pause',
       host: ctx.root,
+      kind: 'wide',
       closeLabel: 'Resume',
       onClose: () => {
         this.hideScores();
+        this.forge.setVisible(false);
         hd.onClosed();
       },
       body: h(
         'div',
-        { class: 'ui-stack', 'data-gap': '3' },
-        this.resumeBtn,
+        { class: 'ov-pause' },
         h(
-          'div',
-          { class: 'ui-stack' },
-          button({ label: 'Settings', icon: 'gear', block: true, testid: 'pause-settings', onClick: e => ctx.openSettings(e.currentTarget as Element) }),
-          button({ label: 'Loadout', icon: 'grid', block: true, testid: 'pause-loadout', onClick: () => hd.onLoadout() }),
-          this.sbBtn,
+          'nav',
+          { class: 'ov-pause-menu', 'aria-label': 'Pause menu' },
+          this.liveNote,
+          this.resumeBtn,
+          h('div', { class: 'ov-pause-tiles' }, settingsBtn, loadoutBtn, this.sbBtn, this.leaveBtn),
         ),
+        forge.el,
         this.sbSlot,
-        this.leaveBtn,
       ),
     });
+    this.dialog.el.classList.add('ov-pause-dlg');
   }
 
   setRange(v: boolean): void {
     this.range = v;
-    const label = this.leaveBtn.lastChild;
-    if (label) label.textContent = v ? 'Exit range' : 'Leave match';
+    const label = v ? 'Exit range' : 'Leave match';
+    this.leaveBtn.setAttribute('aria-label', label);
+    const fig = this.leaveBtn.querySelector<HTMLElement>('.vx-act-num');
+    if (fig) {
+      fig.textContent = v ? 'Exit' : 'Leave';
+      fitFigure(fig);
+    }
+    this.liveNote.lastChild!.textContent = v ? 'Practice range' : 'Match still running';
   }
 
-  open(origin?: Element | null): void {
+  open(origin?: Element | null, focusForge = false): void {
     this.dialog.open(origin ?? null);
-    this.resumeBtn.focus();
+    this.forge.setVisible(true);
+    if (focusForge) this.forge.focusPrompt();
+    else this.resumeBtn.focus();
   }
 
   isOpen(): boolean {
@@ -238,7 +266,8 @@ export class DeathScreen {
     this.ring.setAttribute('class', 'ov-ring-fill');
     this.ring.setAttribute('stroke-dasharray', RING_C.toFixed(2));
     svgEl.append(track, this.ring);
-    this.respawnBtn = button({ label: 'Respawn', icon: 'refresh', variant: 'primary', size: 'lg', testid: 'death-respawn', disabled: true, onClick: () => hd.onRespawn() });
+    this.respawnBtn = ctaButton({ label: 'Respawn', testid: 'death-respawn', size: 'hero', cls: 'ov-death-respawn', onClick: () => hd.onRespawn() });
+    this.respawnBtn.disabled = true;
     this.el = h(
       'section',
       { class: 'ov-death ui-interactive', testid: 'death', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': titleId, hidden: true },
@@ -313,6 +342,7 @@ export class DeathScreen {
 export interface EndHandlers {
   onAgain: (end: EndOfMatch) => Promise<void>;
   onLoadout: () => void;
+  onForge: () => void;
   onMenu: () => void;
 }
 
@@ -353,15 +383,22 @@ export class EndScreen {
     const headline = outcomeHeadline(end);
     const winnerText = end.winner ? (end.winner.isYou ? 'You came out on top' : `Winner: ${end.winner.name}`) : end.outcome === 'overrun' ? 'No one made it out' : 'No winner';
     const tone = end.outcome === 'loss' || end.outcome === 'overrun' ? 'bad' : 'good';
-    const callout = (label: string, value: string, testid: string) => h('div', { class: 'ov-callout', testid }, h('span', { class: 'ui-region-title' }, label), h('span', { class: 'ov-callout-value ui-truncate' }, value));
-    const callouts = h(
-      'div',
-      { class: 'ov-callouts' },
-      end.wavesSurvived !== null ? callout('Waves survived', String(end.wavesSurvived), 'end-waves') : null,
-      callout('Best weapon', me?.bestWeapon || '—', 'end-best-weapon'),
-      callout('Your kills', me ? String(me.kills + me.zombieKills) : '0', 'end-kills'),
-      callout('Duration', fmtDuration(end.durationS), 'end-duration'),
-    );
+    const tile = (label: string, value: string, cap: string, testid: string, i: number, o: { text?: boolean; tone?: 'accent' } = {}) =>
+      h(
+        'div',
+        { class: 'ov-tile', testid, 'data-tone': o.tone, style: `--i: ${i}` },
+        h('i', { class: 'ov-tile-bar', 'aria-hidden': 'true' }),
+        h('span', { class: 'ov-tile-label' }, label),
+        h('span', { class: `ov-tile-num ui-truncate${o.text ? '' : ' ui-num'}`, 'data-text': o.text ? '' : undefined, title: value }, value),
+        h('span', { class: 'ov-tile-cap ui-truncate' }, cap),
+      );
+    const kills = me ? me.kills + me.zombieKills : 0;
+    const tiles: HTMLElement[] = [];
+    if (end.wavesSurvived !== null) tiles.push(tile('Waves survived', String(end.wavesSurvived), end.wavesSurvived === 1 ? 'wave held' : 'waves held', 'end-waves', tiles.length));
+    tiles.push(tile('Your kills', String(kills), me ? `${me.kills} players · ${me.zombieKills} zombies` : 'players and zombies', 'end-kills', tiles.length, { tone: 'accent' }));
+    tiles.push(tile('Best weapon', me?.bestWeapon || '—', 'your top damage dealer', 'end-best-weapon', tiles.length, { text: true }));
+    tiles.push(tile('Duration', fmtDuration(end.durationS), 'minutes in the cafe', 'end-duration', tiles.length));
+    const callouts = h('div', { class: 'ov-callouts' }, ...tiles);
     const sorted = [...end.players].sort((a, b) => b.kills + b.zombieKills - (a.kills + a.zombieKills) || b.damage - a.damage);
     const body = h('tbody');
     sorted.forEach((p, i) => {
@@ -392,12 +429,11 @@ export class EndScreen {
         body,
       ),
     );
-    const again = button({
+    const again = ctaButton({
       label: 'Play again',
-      icon: 'play',
-      variant: 'primary',
-      size: 'lg',
       testid: 'end-again',
+      size: 'hero',
+      cls: 'ov-end-again',
       onClick: async () => {
         again.disabled = true;
         try {
@@ -413,13 +449,20 @@ export class EndScreen {
       h(
         'header',
         { class: 'ov-end-head' },
-        h('p', { class: 'ui-smallcaps' }, `Match over · ${mapInfo(end.mapId).name} · ${modeInfo(end.mode).name}`),
+        h('p', { class: 'vx-kicker ov-end-kicker' }, `Match over · ${mapInfo(end.mapId).name} · ${modeInfo(end.mode).name}`),
         h('h2', { class: 'ui-display ov-end-title', id: titleId, 'data-tone': tone, tabindex: '-1', testid: 'end-headline' }, headline),
         h('p', { class: 'ov-end-winner', testid: 'end-winner' }, end.winner?.isYou ? icon('check') : null, winnerText),
       ),
       callouts,
       h('section', { class: 'ui-region', 'aria-label': 'Player stats' }, h('h3', { class: 'ui-region-title' }, 'Players'), table),
-      h('div', { class: 'ov-end-actions' }, again, button({ label: 'Change loadout', icon: 'grid', testid: 'end-loadout', onClick: () => this.hd.onLoadout() }), button({ label: 'Back to menu', icon: 'back', testid: 'end-menu', onClick: () => this.hd.onMenu() })),
+      h(
+        'div',
+        { class: 'ov-end-actions' },
+        again,
+        button({ label: 'Forge a new weapon', icon: 'anvil', variant: 'primary', size: 'lg', testid: 'end-forge', onClick: () => this.hd.onForge() }),
+        button({ label: 'Change loadout', icon: 'grid', testid: 'end-loadout', onClick: () => this.hd.onLoadout() }),
+        button({ label: 'Back to menu', icon: 'back', variant: 'ghost', testid: 'end-menu', onClick: () => this.hd.onMenu() }),
+      ),
     );
     this.el.setAttribute('aria-labelledby', titleId);
     this.el.removeAttribute('aria-label');

@@ -156,10 +156,10 @@ export function loadoutScreen(ctx: UiContext): Screen {
     let cards: HTMLElement[];
     if (tab === 'weapons') {
       const list = inv.weapons.filter(w => (!classFilter || w.stats.weaponClass === classFilter) && (sourceFilter === 'all' || w.source === sourceFilter) && matches([w.name, w.prompt, w.stats.weaponClass]));
-      cards = list.map(w => card(w.id, weaponArt(w.stats.weaponClass), w.name, [chip(CLASS_LABEL[w.stats.weaponClass]), chip(w.source === 'forged' ? 'Forged' : 'Starter', w.source === 'forged' ? 'amber' : undefined)], o => openWeapon(w, o)));
+      cards = list.map(w => card(w.id, weaponArt(w.stats.weaponClass), w.name, [chip(CLASS_LABEL[w.stats.weaponClass]), chip(w.source === 'forged' ? 'Forged' : 'Starter', w.source === 'forged' ? 'brand' : undefined)], o => openWeapon(w, o)));
     } else {
       const list = inv.characters.filter(c => (sourceFilter === 'all' || c.source === sourceFilter) && matches([c.name, c.prompt]));
-      cards = list.map(c => card(c.id, characterArt(c.look), c.name, [chip(c.source === 'forged' ? 'Forged' : 'Starter', c.source === 'forged' ? 'amber' : undefined)], o => openCharacter(c, o)));
+      cards = list.map(c => card(c.id, characterArt(c.look), c.name, [chip(c.source === 'forged' ? 'Forged' : 'Starter', c.source === 'forged' ? 'brand' : undefined)], o => openCharacter(c, o)));
     }
     if (!cards.length) {
       const filtered = query || classFilter || sourceFilter !== 'all';
@@ -177,7 +177,14 @@ export function loadoutScreen(ctx: UiContext): Screen {
       return;
     }
     delete grid.dataset.empty;
-    grid.replaceChildren(...cards);
+    const forgeNew = h(
+      'button',
+      { type: 'button', class: 'ui-item ui-item-new', testid: 'loadout-forge-new', onclick: () => ctx.go(tab === 'weapons' ? 'forge' : 'character') },
+      h('span', { class: 'ui-item-art' }, icon(tab === 'weapons' ? 'anvil' : 'user')),
+      h('span', { class: 'ui-item-name' }, 'Forge new'),
+      h('span', { class: 'ui-item-new-hint' }, tab === 'weapons' ? 'Describe a weapon, keep it here' : 'Describe a character, keep it here'),
+    );
+    grid.replaceChildren(forgeNew, ...cards);
   };
 
   const renderEquipped = () => {
@@ -194,7 +201,7 @@ export function loadoutScreen(ctx: UiContext): Screen {
           'button',
           { type: 'button', class: 'ui-slot', testid: `loadout-slot-${slot}`, 'aria-pressed': String(target === slot), 'aria-label': `${SLOT_LABEL[slot]}: ${name}. Choose a ${slot === 'character' ? 'character' : 'weapon'} for this slot` },
           h('span', { class: 'ui-item-art' }, art),
-          h('span', { class: 'ui-slot-text' }, h('span', { class: 'ui-smallcaps' }, SLOT_LABEL[slot]), h('span', { class: 'ui-slot-name ui-truncate' }, name)),
+          h('span', { class: 'ui-slot-text' }, h('span', { class: 'ui-label' }, SLOT_LABEL[slot]), h('span', { class: 'ui-slot-name ui-truncate' }, name)),
         );
         b.addEventListener('click', () => {
           target = target === slot ? null : slot;
@@ -274,12 +281,12 @@ export function loadoutScreen(ctx: UiContext): Screen {
     drawerTitle.textContent = w.name;
     const s = w.stats;
     setBody(
-      h('div', { class: 'ui-drawer-hero' }, h('span', { class: 'ui-item-art', 'data-size': 'lg' }, weaponArt(s.weaponClass, 'var(--fg)')), h('div', { class: 'ui-row', 'data-gap': '1' }, chip(CLASS_LABEL[s.weaponClass]), chip(s.fireMode === 'projectile' ? 'Projectile' : 'Hitscan'), chip(s.auto ? 'Automatic' : 'Semi-auto'), chip(w.source === 'forged' ? 'Forged' : 'Starter', w.source === 'forged' ? 'amber' : undefined))),
+      h('div', { class: 'ui-drawer-hero' }, h('span', { class: 'ui-item-art', 'data-size': 'lg' }, weaponArt(s.weaponClass, 'var(--fg)')), h('div', { class: 'ui-row', 'data-gap': '1' }, chip(CLASS_LABEL[s.weaponClass]), chip(s.fireMode === 'projectile' ? 'Projectile' : 'Hitscan'), chip(s.auto ? 'Automatic' : 'Semi-auto'), chip(w.source === 'forged' ? 'Forged' : 'Starter', w.source === 'forged' ? 'brand' : undefined))),
       h(
         'section',
         { class: 'ui-region' },
         h('h3', { class: 'ui-region-title' }, 'Stats against class bounds'),
-        h('div', { class: 'ui-facts' }, h('span', null, h('span', { class: 'ui-smallcaps' }, 'DPS'), h('span', { class: 'ui-fact-value ui-num', testid: 'loadout-dps' }, sustainedDps(s).toFixed(0))), h('span', null, h('span', { class: 'ui-smallcaps' }, 'TTK 100 HP'), h('span', { class: 'ui-fact-value ui-num', testid: 'loadout-ttk' }, `${ttkSeconds(s).toFixed(2)} s`))),
+        h('div', { class: 'ui-facts' }, h('span', null, h('span', { class: 'ui-label' }, 'DPS'), h('span', { class: 'ui-fact-value ui-num', testid: 'loadout-dps' }, sustainedDps(s).toFixed(0))), h('span', null, h('span', { class: 'ui-label' }, 'TTK 100 HP'), h('span', { class: 'ui-fact-value ui-num', testid: 'loadout-ttk' }, `${ttkSeconds(s).toFixed(2)} s`))),
         ...weaponStatBars(s, 'loadout-stat'),
         h('p', { class: 'ui-hint' }, 'Shaded band: allowed range for this class. Tick: class average.'),
       ),
@@ -298,7 +305,7 @@ export function loadoutScreen(ctx: UiContext): Screen {
     drawerTitle.textContent = c.name;
     const sw = (label: string, color: string) => h('span', { class: 'ui-swatch' }, h('span', { class: 'ui-swatch-color', style: `background: ${color}` }), label);
     setBody(
-      h('div', { class: 'ui-drawer-hero' }, h('span', { class: 'ui-item-art', 'data-size': 'lg' }, characterArt(c.look)), h('div', { class: 'ui-row', 'data-gap': '1' }, chip(c.source === 'forged' ? 'Forged' : 'Starter', c.source === 'forged' ? 'amber' : undefined), chip('Cosmetic only'))),
+      h('div', { class: 'ui-drawer-hero' }, h('span', { class: 'ui-item-art', 'data-size': 'lg' }, characterArt(c.look)), h('div', { class: 'ui-row', 'data-gap': '1' }, chip(c.source === 'forged' ? 'Forged' : 'Starter', c.source === 'forged' ? 'brand' : undefined), chip('Cosmetic only'))),
       h('section', { class: 'ui-region' }, h('h3', { class: 'ui-region-title' }, 'Look'), h('div', { class: 'ui-swatches' }, sw('Fur', c.look.fur), sw('Outfit', c.look.outfit), sw('Accent', c.look.accent), sw('Eyes', c.look.eyes)), h('p', { class: 'ui-hint' }, `Headwear: ${c.look.hat}. Extra: ${c.look.extra}. Every character shares the same hitbox.`)),
       c.prompt ? h('section', { class: 'ui-region' }, h('h3', { class: 'ui-region-title' }, 'Prompt'), h('p', { class: 'ui-drawer-prompt', testid: 'loadout-prompt' }, `“${c.prompt}”`)) : null,
       h('div', { class: 'ui-stack' }, equipButton('character', c.id, c.name), c.source === 'forged' && c.prompt ? button({ label: 'Open in character forge', icon: 'user', block: true, testid: 'loadout-reforge', onClick: () => { getDrawer().close(); ctx.go('character', { prompt: c.prompt }); } }) : null),
@@ -351,7 +358,7 @@ export function loadoutScreen(ctx: UiContext): Screen {
       h(
         'div',
         { class: 'ui-row ui-loadout-forge' },
-        button({ label: 'Forge a weapon', icon: 'anvil', testid: 'loadout-forge', onClick: () => ctx.go('forge') }),
+        button({ label: 'Forge a weapon', icon: 'anvil', variant: 'accent', testid: 'loadout-forge', onClick: () => ctx.go('forge') }),
         button({ label: 'Forge a character', icon: 'user', testid: 'loadout-character', onClick: () => ctx.go('character') }),
       ),
       tabsCtl.el,

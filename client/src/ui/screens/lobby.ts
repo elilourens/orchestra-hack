@@ -2,7 +2,7 @@ import './../styles/lobby.css';
 import { h } from '../core/h.ts';
 import type { Screen, UiContext } from '../context.ts';
 import { MAPS, MODES, mapInfo, modeInfo, type GameMode, type MapId, type MatchSummary, type RoomState } from '../bridge/types.ts';
-import { alertBox, button, chip, choiceGroup, emptyState, field, icon, region, segmented, slider } from '../components/kit.ts';
+import { alertBox, button, chip, choiceGroup, emptyState, faceStack, field, icon, region, segmented, slider } from '../components/kit.ts';
 import { createDialog, type DialogHandle } from '../components/dialog.ts';
 import { screenShell } from './shell.ts';
 import { withBusy } from './busy.ts';
@@ -11,9 +11,9 @@ type ModeFilter = 'all' | GameMode;
 type MapFilter = 'all' | MapId;
 
 function stateChip(m: MatchSummary): HTMLElement {
-  if (m.state === 'open' && m.players >= m.maxPlayers) return chip('Full', 'amber');
-  if (m.state === 'open') return chip([h('span', { class: 'ui-dot' }), 'Open'], 'bile');
-  if (m.state === 'running') return chip([h('span', { class: 'ui-dot' }), 'In progress'], 'blood');
+  if (m.state === 'open' && m.players >= m.maxPlayers) return chip('Full', 'warn');
+  if (m.state === 'open') return chip([h('span', { class: 'ui-dot' }), 'Open'], 'ok');
+  if (m.state === 'running') return chip([h('span', { class: 'ui-dot' }), 'In progress'], 'accent');
   return chip('Ending');
 }
 
@@ -337,9 +337,9 @@ export function roomScreen(ctx: UiContext): Screen {
     title.textContent = r.match.name;
     const map = mapInfo(r.match.mapId);
     info.replaceChildren(
-      h('div', { class: 'ui-room-fact' }, h('span', { class: 'ui-smallcaps' }, 'Map'), h('span', { class: 'ui-room-fact-value' }, map.name)),
-      h('div', { class: 'ui-room-fact' }, h('span', { class: 'ui-smallcaps' }, 'Mode'), h('span', { class: 'ui-room-fact-value' }, modeInfo(r.match.mode).name)),
-      h('div', { class: 'ui-room-fact' }, h('span', { class: 'ui-smallcaps' }, 'Players'), h('span', { class: 'ui-room-fact-value ui-num' }, `${r.members.length}/${r.match.maxPlayers}`)),
+      h('div', { class: 'ui-room-fact' }, h('span', { class: 'ui-label' }, 'Map'), h('span', { class: 'ui-room-fact-value' }, map.name)),
+      h('div', { class: 'ui-room-fact' }, h('span', { class: 'ui-label' }, 'Mode'), h('span', { class: 'ui-room-fact-value' }, modeInfo(r.match.mode).name)),
+      h('div', { class: 'ui-room-fact' }, h('span', { class: 'ui-label' }, 'Players'), h('span', { class: 'ui-row ui-room-players', 'data-gap': '2' }, h('span', { class: 'ui-room-fact-value ui-num' }, `${r.members.length}/${r.match.maxPlayers}`), faceStack(r.members.map(m => m.name), { label: r.members.map(m => m.name).join(', '), testid: 'room-faces', me: r.members.find(m => m.isYou)?.name }))),
     );
     members.replaceChildren(
       ...r.members.map(m =>
@@ -348,7 +348,7 @@ export function roomScreen(ctx: UiContext): Screen {
           { class: 'ui-member', 'data-you': m.isYou ? '' : undefined, 'data-ready': m.ready ? '' : undefined, testid: `room-member-${m.id}` },
           h('span', { class: 'ui-member-name ui-truncate' }, m.name),
           m.isYou ? chip('You') : null,
-          m.isHost ? chip('Host', 'amber') : null,
+          m.isHost ? chip('Host', 'warn') : null,
           h('span', { class: 'ui-member-ready' }, m.ready ? icon('check') : h('span', { class: 'ui-member-wait', 'aria-hidden': 'true' }), m.ready ? 'Ready' : 'Not ready'),
         ),
       ),
