@@ -371,13 +371,13 @@ export class StdbBridge implements UiBridge {
   }
 
   forgeWeapon(req: ForgeRequest, handlers: ForgeHandlers, signal: AbortSignal): Promise<GenerateResult> {
-    return forgeStream(this.opts.forgeBase ?? '', req, handlers.onEvent, signal);
+    return forgeStream(this.opts.forgeBase ?? '', this.me ? { ...req, owner: this.me } : req, handlers.onEvent, signal);
   }
 
   async keepWeapon(result: GenerateResult): Promise<OwnedWeapon> {
     const conn = this.live();
     const before = new Set(this.weaponRows().map(w => w.id));
-    await conn.reducers.registerWeapon({ name: result.stats.name, statsJson: JSON.stringify(result.stats), glbUrl: result.glbUrl, generator: result.generator, prompt: result.prompt });
+    await conn.reducers.registerWeapon({ name: result.stats.name, statsJson: JSON.stringify(result.stats), glbUrl: result.glbUrl, generator: result.generator, prompt: result.prompt, receipt: result.receipt ?? '' });
     rememberForgedWeapon(result.stats, result.glbUrl, result.attach ? result.attach.muzzle : null);
     const fresh = (): WeaponLike | undefined => this.weaponRows().find(w => !before.has(w.id) && w.ownerId === this.me && !w.isPreset);
     await this.until(() => !!fresh());

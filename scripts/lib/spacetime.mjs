@@ -1,4 +1,5 @@
 import { spawn, execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -101,6 +102,12 @@ export async function callReducer({ port, db, reducer, args = [] }) {
   const server = serverUrl(port);
   assertLocal(server);
   return run(['call', '--server', server, '--yes', db, reducer, ...args.map(a => (typeof a === 'string' ? a : JSON.stringify(a)))]);
+}
+
+export async function configureForgeKey({ port, db }) {
+  const key = randomBytes(32).toString('hex');
+  await callReducer({ port, db, reducer: 'set_forge_key', args: [key] });
+  return key;
 }
 
 function unwrap(v, type) {

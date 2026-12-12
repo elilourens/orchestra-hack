@@ -5,4 +5,5 @@ export default {
     glbUrl: __t.string(),
     generator: __t.string(),
     prompt: __t.string(),
+    receipt: __t.string(),
 };

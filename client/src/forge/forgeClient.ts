@@ -12,6 +12,7 @@ export interface ForgedWeapon {
   fallbackFrom: GeneratorId[];
   fit: GenerateResult['fit'];
   forgeStats: WeaponStats;
+  receipt: string;
 }
 
 export async function forgeHealth(base: string): Promise<ForgeHealth | null> {
@@ -26,13 +27,13 @@ export async function forgeHealth(base: string): Promise<ForgeHealth | null> {
 
 export async function forgeAndEquip(game: Game, base: string, prompt: string, generator?: GeneratorId, onStatus?: (s: string) => void): Promise<ForgedWeapon> {
   onStatus?.('forging');
-  const body: Record<string, unknown> = { prompt };
+  const body: Record<string, unknown> = { prompt, owner: game.net.localId };
   if (generator) body.generator = generator;
   const r = await fetch(`${base}/api/forge/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`forge returned ${r.status}`);
   const res = (await r.json()) as GenerateResult;
   onStatus?.('registering');
-  const row = await game.net.registerWeapon(res.stats.name, res.stats, res.glbUrl, res.generator, prompt);
+  const row = await game.net.registerWeapon(res.stats.name, res.stats, res.glbUrl, res.generator, prompt, res.receipt ?? '');
   rememberForgedWeapon(row.stats, res.glbUrl, res.attach ? res.attach.muzzle : null);
   onStatus?.('equipping');
   await game.net.equipWeapon(row.id);
@@ -53,16 +54,17 @@ export async function forgeAndEquip(game: Game, base: string, prompt: string, ge
     fallbackFrom: res.fallbackFrom,
     fit: res.fit,
     forgeStats: res.stats,
+    receipt: res.receipt ?? '',
   };
 }
 
 export async function forgeAndWearCharacter(game: Game, base: string, prompt: string, generator?: GeneratorId): Promise<CharacterResult> {
-  const body: Record<string, unknown> = { prompt };
+  const body: Record<string, unknown> = { prompt, owner: game.net.localId };
   if (generator) body.generator = generator;
   const r = await fetch(`${base}/api/forge/character`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`forge returned ${r.status}`);
   const res = (await r.json()) as CharacterResult;
-  await game.net.registerCharacter(res.name, res.glbUrl, res.generator, prompt, true);
+  await game.net.registerCharacter(res.name, res.glbUrl, res.generator, prompt, true, res.receipt ?? '');
   const deadline = performance.now() + 5000;
   while (performance.now() < deadline) {
     if (game.net.me?.characterUrl === res.glbUrl) break;

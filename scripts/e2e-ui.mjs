@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { findSpacetime, freePort, publishLocal, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
+import { callReducer, findSpacetime, freePort, publishLocal, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
+import { randomBytes } from 'node:crypto';
 
 const root = resolve(import.meta.dirname, '..');
 const shots = process.env.UI_SHOTS_DIR || join(homedir(), 'orchestra-hack-e2e', 'ui');
@@ -76,6 +77,7 @@ try {
   mkdirSync(shots, { recursive: true });
   if (process.argv.length <= 2) for (const f of readdirSync(shots)) if (f.endsWith('.png')) rmSync(join(shots, f));
 
+  const receiptKey = randomBytes(32).toString('hex');
   const forgePort = await freePort();
   const forge = start('forge', process.execPath, ['src/main.ts'], {
     cwd: join(root, 'forge'),
@@ -86,6 +88,7 @@ try {
       FORGE_COST_LOG: join(tmp, 'cost.jsonl'),
       FORGE_HOST: '127.0.0.1',
       FORGE_PORT: String(forgePort),
+      FORGE_RECEIPT_KEY: receiptKey,
     }),
   });
   const forgeUrl = `http://127.0.0.1:${forgePort}`;
@@ -124,6 +127,7 @@ try {
     children.push(stdb);
     await waitReady(stdbPort);
     await publishLocal({ port: stdbPort, db: 'cw-ui', modulePath: join(root, 'server') });
+    await callReducer({ port: stdbPort, db: 'cw-ui', reducer: 'set_forge_key', args: [receiptKey] });
     liveEnv.STDB_URL = `ws://127.0.0.1:${stdbPort}`;
     liveEnv.STDB_DB = 'cw-ui';
     log(`local SpacetimeDB on 127.0.0.1:${stdbPort} with the server module published as cw-ui`);

@@ -160,7 +160,8 @@ describe('input sanitizing', () => {
   it('cleans names and glb urls', () => {
     expect(sanitizePlayerName('  a\u0000b  ', 'x')).toBe('ab');
     expect(sanitizePlayerName('', 'x')).toBe('x');
-    expect(validGlbUrl('/api/forge/assets/abc123.glb')).toBe(true);
+    expect(validGlbUrl('/api/forge/assets/0123456789abcdef01234567.glb')).toBe(true);
+    expect(validGlbUrl('/api/forge/assets/abc123.glb')).toBe(false);
     expect(validGlbUrl('')).toBe(true);
     expect(validGlbUrl('https://evil/x.glb')).toBe(false);
     expect(validGlbUrl('/api/forge/assets/../x.glb')).toBe(false);

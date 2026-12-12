@@ -514,9 +514,9 @@ export class Net {
     await this.timed(this.conn.reducers.joinMatchMode({ mapId, mode, spawnHint }));
   }
 
-  async registerCharacter(name: string, glbUrl: string, generator: string, prompt: string, equip: boolean): Promise<void> {
+  async registerCharacter(name: string, glbUrl: string, generator: string, prompt: string, equip: boolean, receipt: string): Promise<void> {
     if (!this.conn) throw new Error('not connected');
-    await this.conn.reducers.registerCharacter({ name, glbUrl, generator, prompt, equip });
+    await this.conn.reducers.registerCharacter({ name, glbUrl, generator, prompt, equip, receipt });
   }
 
   async equipCharacter(characterId: bigint): Promise<void> {
@@ -562,11 +562,11 @@ export class Net {
     await this.conn.reducers.reload({}).catch(() => undefined);
   }
 
-  async registerWeapon(name: string, stats: WeaponStats, glbUrl: string, generator: string, prompt: string): Promise<WeaponView> {
+  async registerWeapon(name: string, stats: WeaponStats, glbUrl: string, generator: string, prompt: string, receipt: string): Promise<WeaponView> {
     if (!this.conn) throw new Error('not connected');
     const before = new Set<string>();
     for (const [k, w] of this.weapons) if (w.owner === this.localId) before.add(k);
-    await this.conn.reducers.registerWeapon({ name, statsJson: JSON.stringify(stats), glbUrl, generator, prompt });
+    await this.conn.reducers.registerWeapon({ name, statsJson: JSON.stringify(stats), glbUrl, generator, prompt, receipt });
     const deadline = performance.now() + 5000;
     while (performance.now() < deadline) {
       let best: WeaponView | undefined;

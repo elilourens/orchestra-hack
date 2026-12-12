@@ -5,4 +5,5 @@ export default {
     generator: __t.string(),
     prompt: __t.string(),
     equip: __t.bool(),
+    receipt: __t.string(),
 };

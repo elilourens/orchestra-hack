@@ -31,6 +31,8 @@ import {
   splashDamage,
   spreadDirection,
   cellKey,
+  isForgeAssetUrl,
+  isStarterAssetUrl,
   type Box,
   type NavGrid,
   type PoseSample,
@@ -344,16 +346,12 @@ export function sanitizePlayerName(v: string, fallback: string): string {
   return out.length > 0 ? out : fallback;
 }
 
-const GLB_URL_RE = /^\/api\/forge\/assets\/[A-Za-z0-9_-]{1,80}\.glb$/;
-const STARTER_WEAPON_RE = /^\/api\/forge\/starter\/weapons\/[a-z0-9-]{1,64}\.glb$/;
-const CHARACTER_URL_RE = /^\/api\/forge\/(assets\/[A-Za-z0-9_-]{1,80}|starter\/characters\/[a-z0-9-]{1,64})\.glb$/;
-
 export function validCharacterUrl(url: string): boolean {
-  return url === '' || CHARACTER_URL_RE.test(url);
+  return url === '' || isForgeAssetUrl(url) || isStarterAssetUrl(url, 'characters');
 }
 
 export function validGlbUrl(url: string): boolean {
-  return url === '' || GLB_URL_RE.test(url) || STARTER_WEAPON_RE.test(url);
+  return url === '' || isForgeAssetUrl(url) || isStarterAssetUrl(url, 'weapons');
 }
 
 export interface MoveWindow {
