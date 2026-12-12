@@ -38,5 +38,6 @@ export interface UiContext {
   toast(message: string, tone?: 'info' | 'ok' | 'error'): void;
   openSettings(origin?: Element | null): void;
   playMatch(matchId: string | null): Promise<void>;
+  enterRange(): Promise<void>;
   reducedMotion(): boolean;
 }

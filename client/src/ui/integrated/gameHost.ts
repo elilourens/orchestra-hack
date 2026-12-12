@@ -134,7 +134,7 @@ export class IntegratedGame implements GameHost {
   };
 
   async start(opts: StartOptions): Promise<void> {
-    await this.game.enter(opts.mapId, -1);
+    await this.game.enter(opts.mapId, -1, opts.onProgress);
     if (this.settings) this.applySettings(this.settings);
     this.running = true;
     this.wasAlive = true;

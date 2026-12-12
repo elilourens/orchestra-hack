@@ -84,6 +84,7 @@ export interface StartOptions {
   matchId: string | null;
   mapId: MapId;
   mode: GameMode;
+  onProgress?: (fraction: number) => void;
 }
 
 export interface GameHost {

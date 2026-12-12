@@ -5,8 +5,8 @@ import './styles/screens.css';
 import { h } from './core/h.ts';
 import { Scope, Signal } from './core/signal.ts';
 import { prefersReducedMotion, SettingsStore } from './core/settings.ts';
-import { DEFAULT_MAP, DEFAULT_MODE, type UiBridge } from './bridge/types.ts';
-import type { GameHost } from './game/types.ts';
+import { DEFAULT_MAP, DEFAULT_MODE, mapInfo, modeInfo, type UiBridge } from './bridge/types.ts';
+import type { GameHost, StartOptions } from './game/types.ts';
 import type { NavParams, Screen, ScreenId, Selection, UiContext } from './context.ts';
 import { alertBox } from './components/kit.ts';
 import { createSettingsDialog } from './screens/settings.ts';
@@ -61,7 +61,12 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
   const layer = h('main', { class: 'ui-layer', id: 'ui-main' });
   const toasts = h('div', { class: 'ui-toasts', popover: 'manual', role: 'status', 'aria-live': 'polite', testid: 'toasts' });
   const banner = h('div', { class: 'ui-banner', hidden: true, testid: 'conn-banner' });
-  const root = h('div', { class: 'ui-root', 'data-layer': 'menu', testid: 'ui-root' }, h('div', { class: 'ui-backdrop', 'aria-hidden': 'true' }), layer, banner, toasts);
+  const loadingTitle = h('p', { class: 'ui-display ui-loading-title' });
+  const loadingSub = h('p', { class: 'ui-dim' });
+  const loadingFill = h('span', { class: 'ui-loading-fill' });
+  const loadingBar = h('span', { class: 'ui-loading-bar', role: 'progressbar', 'aria-label': 'Loading', 'aria-valuemin': '0', 'aria-valuemax': '100' }, loadingFill);
+  const loading = h('div', { class: 'ui-loading', hidden: true, testid: 'loading', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'ui-loading-box' }, loadingTitle, loadingSub, loadingBar));
+  const root = h('div', { class: 'ui-root', 'data-layer': 'menu', testid: 'ui-root' }, h('div', { class: 'ui-backdrop', 'aria-hidden': 'true' }), layer, loading, banner, toasts);
   host.append(root);
   const bannerSize = new ResizeObserver(() => {
     root.style.setProperty('--banner-h', `${Math.ceil(banner.getBoundingClientRect().height)}px`);
@@ -150,6 +155,38 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     }
   };
 
+  let entering = false;
+  const enter = async (opts: StartOptions) => {
+    if (entering) return false;
+    entering = true;
+    loadingTitle.textContent = opts.kind === 'range' ? 'Test range' : mapInfo(opts.mapId).name;
+    loadingSub.textContent = opts.kind === 'range' ? `${mapInfo(opts.mapId).name} · dummies and targets` : `${modeInfo(opts.mode).name} · finding a way in`;
+    loadingFill.style.transform = 'scaleX(0)';
+    loadingBar.removeAttribute('aria-valuenow');
+    loading.dataset.indeterminate = '';
+    loading.hidden = false;
+    layer.inert = true;
+    try {
+      await o.game.start({
+        ...opts,
+        onProgress: f => {
+          const v = Math.max(0, Math.min(1, f));
+          delete loading.dataset.indeterminate;
+          loadingFill.style.transform = `scaleX(${v.toFixed(3)})`;
+          loadingBar.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+        },
+      });
+      return true;
+    } catch (e) {
+      toast(e instanceof Error && e.message ? `Could not enter the map: ${e.message}` : 'Could not enter the map.', 'error');
+      return false;
+    } finally {
+      entering = false;
+      loading.hidden = true;
+      layer.inert = false;
+    }
+  };
+
   const ctx: UiContext = {
     bridge: o.bridge,
     game: o.game,
@@ -175,8 +212,13 @@ export function mountUi(host: HTMLElement, o: MountOptions): UiApp {
     async playMatch(matchId) {
       const sel = selection.get();
       const room = o.bridge.room.get();
-      await o.game.start({ kind: 'match', matchId, mapId: room?.match.mapId ?? sel.mapId, mode: room?.match.mode ?? sel.mode });
-      ctx.go('game', { kind: 'match', ...(matchId ? { matchId } : {}) });
+      const ok = await enter({ kind: 'match', matchId, mapId: room?.match.mapId ?? sel.mapId, mode: room?.match.mode ?? sel.mode });
+      if (ok) ctx.go('game', { kind: 'match', ...(matchId ? { matchId } : {}) });
+    },
+    async enterRange() {
+      const sel = selection.get();
+      const ok = await enter({ kind: 'range', matchId: null, mapId: sel.mapId, mode: sel.mode });
+      if (ok) ctx.go('game', { kind: 'range' });
     },
     reducedMotion: () => root.dataset.motion === 'reduce',
   };

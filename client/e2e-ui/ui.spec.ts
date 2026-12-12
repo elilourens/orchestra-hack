@@ -62,6 +62,25 @@ test.describe('landing', () => {
     await expectScreen(page, 'game');
   });
 
+  test('play shows a loading state with progress', async ({ page }) => {
+    await gotoUi(page, { load: '1500' });
+    await expectScreen(page, 'landing');
+    await page.getByTestId('play').click();
+    await expect(page.getByTestId('loading')).toBeVisible();
+    await expect(page.getByTestId('loading').getByRole('progressbar')).toHaveAttribute('aria-valuenow', /\d+/);
+    await expectScreen(page, 'game');
+    await expect(page.getByTestId('loading')).toBeHidden();
+  });
+
+  test('loading state overlap audit at four widths', async ({ page }) => {
+    await gotoUi(page, { load: '600000' });
+    await expectScreen(page, 'landing');
+    await page.getByTestId('play').click();
+    await auditAtWidths(page, 'loading', async p => {
+      await expect(p.getByTestId('loading')).toBeVisible();
+    });
+  });
+
   test('overlap audit at four widths', async ({ page }) => {
     await gotoUi(page);
     await auditAtWidths(page, 'landing', async p => {

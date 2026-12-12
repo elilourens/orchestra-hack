@@ -109,10 +109,8 @@ export function landingScreen(ctx: UiContext): Screen {
           navItem('Weapon forge', 'Describe a weapon, get a weapon', 'anvil', 'nav-forge', () => ctx.go('forge')),
           navItem('Character', 'Forge a look for your corgi', 'user', 'nav-character', () => ctx.go('character')),
           navItem('Loadout', 'Equip weapons and characters', 'grid', 'nav-loadout', () => ctx.go('loadout')),
-          navItem('Test range', 'Try weapons on dummies', 'target', 'nav-range', async () => {
-            const s = sel.get();
-            await ctx.game.start({ kind: 'range', matchId: null, mapId: s.mapId, mode: s.mode });
-            ctx.go('game', { kind: 'range' });
+          navItem('Test range', 'Try weapons on dummies', 'target', 'nav-range', () => {
+            void ctx.enterRange();
           }),
           navItem('Settings', 'Controls, graphics, audio', 'gear', 'nav-settings', e => ctx.openSettings(e.currentTarget as Element)),
         ),

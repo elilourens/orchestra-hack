@@ -17,6 +17,8 @@ const mock = useStdb
 const stdb = useStdb ? new StdbBridge({ host: params.get('host') ?? 'ws://127.0.0.1:3000', db: params.get('db') ?? 'corgi-wars' }) : null;
 const bridge: UiBridge = (stdb ?? mock)!;
 const game = new MockGame(bridge, params.get('autoplay') !== '0');
+const loadMs = Number(params.get('load') ?? '');
+if (Number.isFinite(loadMs) && loadMs > 0) game.loadMs = loadMs;
 const host = document.getElementById('app') ?? document.body;
 const initial = (params.get('screen') ?? 'landing') as ScreenId;
 const app = mountUi(host, { bridge, game, initial });

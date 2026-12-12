@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { freePort, stopChild } from './lib/spacetime.mjs';
+import { findSpacetime, freePort, publishLocal, startLocal, stopChild, waitReady } from './lib/spacetime.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const shots = process.env.UI_SHOTS_DIR || join(homedir(), 'orchestra-hack-e2e', 'ui');
@@ -108,12 +108,33 @@ try {
   await waitHttp(`${baseUrl}/api/forge/health`, 10000);
   log(`client on ${baseUrl}, screenshots to ${shots}`);
 
+  const liveEnv = {};
+  let haveCli = false;
+  try {
+    findSpacetime();
+    haveCli = true;
+  } catch {
+    haveCli = false;
+  }
+  if (process.env.E2E_UI_LIVE === '0') log('live SpacetimeDB checks off (E2E_UI_LIVE=0)');
+  else if (!haveCli) log('live SpacetimeDB checks skipped: no spacetime CLI (install SpacetimeDB 2.10.2 to run them)');
+  else {
+    const stdbPort = await freePort();
+    const stdb = startLocal({ port: stdbPort, dataDir: join(tmp, 'stdb') });
+    children.push(stdb);
+    await waitReady(stdbPort);
+    await publishLocal({ port: stdbPort, db: 'cw-ui', modulePath: join(root, 'server') });
+    liveEnv.STDB_URL = `ws://127.0.0.1:${stdbPort}`;
+    liveEnv.STDB_DB = 'cw-ui';
+    log(`local SpacetimeDB on 127.0.0.1:${stdbPort} with the server module published as cw-ui`);
+  }
+
   const pwBin = join(root, 'node_modules', '.bin', 'playwright');
   const extra = process.argv.slice(2);
   status = await new Promise(res => {
     const child = spawn(pwBin, ['test', '-c', 'client/e2e-ui/playwright.config.ts', ...extra], {
       cwd: root,
-      env: safeEnv({ BASE_URL: baseUrl, UI_SHOTS_DIR: shots, FORGE_URL: forgeUrl }),
+      env: safeEnv({ BASE_URL: baseUrl, UI_SHOTS_DIR: shots, FORGE_URL: forgeUrl, ...liveEnv }),
       stdio: 'inherit',
     });
     children.push(child);

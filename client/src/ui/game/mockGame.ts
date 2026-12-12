@@ -15,6 +15,7 @@ export class MockGame implements GameHost {
   private startedAt = 0;
   private bridge: UiBridge;
   private autoplay: boolean;
+  loadMs = 80;
 
   constructor(bridge: UiBridge, autoplay = true) {
     this.bridge = bridge;
@@ -56,7 +57,11 @@ export class MockGame implements GameHost {
     ]);
     this.paused = false;
     this.timer = setInterval(() => this.tick(), 1000);
-    await new Promise(r => setTimeout(r, 80));
+    const steps = 5;
+    for (let i = 1; i <= steps; i++) {
+      await new Promise(r => setTimeout(r, this.loadMs / steps));
+      opts.onProgress?.(i / steps);
+    }
   }
 
   stop(): void {
