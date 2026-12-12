@@ -1,0 +1,168 @@
+@layer ui.base {
+  .ui-root,
+  .ui-root *,
+  .ui-root *::before,
+  .ui-root *::after {
+    box-sizing: border-box;
+  }
+
+  .ui-root {
+    position: fixed;
+    inset: 0;
+    color: var(--fg);
+    font: 400 var(--fs-md) / 1.45 var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+    z-index: 10;
+  }
+
+  .ui-root[data-layer='game'] {
+    pointer-events: none;
+  }
+
+  .ui-root[data-layer='game'] .ui-interactive {
+    pointer-events: auto;
+  }
+
+  .ui-root [hidden] {
+    display: none !important;
+  }
+
+  .ui-root h1,
+  .ui-root h2,
+  .ui-root h3,
+  .ui-root h4,
+  .ui-root p {
+    margin: 0;
+  }
+
+  .ui-root button,
+  .ui-root input,
+  .ui-root select,
+  .ui-root textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  .ui-root :focus {
+    outline: none;
+  }
+
+  .ui-root :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .ui-backdrop {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(120% 90% at 70% 10%, rgb(110 20 14 / 0.18), transparent 55%),
+      radial-gradient(90% 70% at 10% 100%, rgb(60 70 40 / 0.14), transparent 60%),
+      radial-gradient(150% 120% at 50% 40%, transparent 45%, rgb(0 0 0 / 0.75) 100%),
+      var(--bg-0);
+  }
+
+  .ui-backdrop::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: var(--grain);
+    opacity: 0.07;
+    pointer-events: none;
+  }
+
+  .ui-root[data-layer='game'] .ui-backdrop {
+    display: none;
+  }
+
+  .ui-display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .ui-smallcaps {
+    font-size: var(--fs-sm);
+    font-variant: all-small-caps;
+    letter-spacing: 0.08em;
+    color: var(--fg-dim);
+    font-weight: 600;
+  }
+
+  .ui-num {
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ui-muted {
+    color: var(--fg-mute);
+  }
+
+  .ui-dim {
+    color: var(--fg-dim);
+  }
+
+  .ui-visually-hidden {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .ui-truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .ui-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  .ui-stack[data-gap='1'] { gap: var(--s1); }
+  .ui-stack[data-gap='3'] { gap: var(--s3); }
+  .ui-stack[data-gap='4'] { gap: var(--s4); }
+  .ui-stack[data-gap='5'] { gap: var(--s5); }
+
+  .ui-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  .ui-row[data-gap='1'] { gap: var(--s1); }
+  .ui-row[data-gap='3'] { gap: var(--s3); }
+  .ui-row[data-gap='4'] { gap: var(--s4); }
+  .ui-row[data-nowrap] { flex-wrap: nowrap; }
+
+  .ui-spacer {
+    flex: 1 1 auto;
+  }
+
+  .ui-root[data-motion='reduce'] *,
+  .ui-root[data-motion='reduce'] *::before,
+  .ui-root[data-motion='reduce'] *::after,
+  dialog.ui-dialog[data-motion='reduce'],
+  dialog.ui-dialog[data-motion='reduce'] *,
+  dialog.ui-dialog[data-motion='reduce']::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@layer ui.base {
+  .ui-root [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+}
