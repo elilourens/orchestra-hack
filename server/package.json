@@ -1,0 +1,15 @@
+{
+  "name": "@oh/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@oh/shared": "workspace:*",
+    "spacetimedb": "2.10.2"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

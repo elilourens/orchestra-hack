@@ -1,0 +1,17 @@
+import { type Infer as __Infer } from "spacetimedb";
+import EquipWeaponReducer from "../equip_weapon_reducer";
+import FireReducer from "../fire_reducer";
+import JoinMatchReducer from "../join_match_reducer";
+import LeaveMatchReducer from "../leave_match_reducer";
+import RegisterWeaponReducer from "../register_weapon_reducer";
+import ReloadReducer from "../reload_reducer";
+import SetNameReducer from "../set_name_reducer";
+import UpdatePoseReducer from "../update_pose_reducer";
+export type EquipWeaponParams = __Infer<typeof EquipWeaponReducer>;
+export type FireParams = __Infer<typeof FireReducer>;
+export type JoinMatchParams = __Infer<typeof JoinMatchReducer>;
+export type LeaveMatchParams = __Infer<typeof LeaveMatchReducer>;
+export type RegisterWeaponParams = __Infer<typeof RegisterWeaponReducer>;
+export type ReloadParams = __Infer<typeof ReloadReducer>;
+export type SetNameParams = __Infer<typeof SetNameReducer>;
+export type UpdatePoseParams = __Infer<typeof UpdatePoseReducer>;

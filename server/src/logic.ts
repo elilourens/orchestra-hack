@@ -1,0 +1,288 @@
+import {
+  FIRE_RATE_TOLERANCE,
+  GRAVITY,
+  HIT_ZONE_HEAD,
+  JUMP_SPEED,
+  MAX_COORD,
+  MAX_HP,
+  MAX_MOVE_MULT,
+  MAX_ORIGIN_OFFSET,
+  MAX_REWIND_MS,
+  OCCLUDER_SHRINK,
+  PROJECTILE_RADIUS,
+  SPEED_TOLERANCE,
+  SPRINT_SPEED,
+  TELEPORT_SLACK,
+  eyeHeight,
+  fireIntervalMs,
+  hitDamage,
+  hitPlayer,
+  inBounds,
+  normalize,
+  samplePose,
+  segmentBlocked,
+  splashDamage,
+  spreadDirection,
+  type Box,
+  type PoseSample,
+  type ServerMap,
+  type Teleport,
+  type V3,
+  type WeaponStats,
+} from '@oh/shared';
+
+export interface Pos {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type MoveVerdict = 'ok' | 'teleport' | 'too_fast' | 'out_of_bounds' | 'bad';
+
+export function finiteCoords(...v: number[]): boolean {
+  for (const n of v) if (!Number.isFinite(n) || Math.abs(n) > MAX_COORD) return false;
+  return true;
+}
+
+export function maxHorizontalStep(dtSec: number): number {
+  return SPRINT_SPEED * MAX_MOVE_MULT * dtSec * SPEED_TOLERANCE + 0.35;
+}
+
+function nearBox(p: Pos, b: Box, slack: number): boolean {
+  return (
+    p.x >= b.min[0] - slack &&
+    p.x <= b.max[0] + slack &&
+    p.y >= b.min[1] - slack &&
+    p.y <= b.max[1] + slack &&
+    p.z >= b.min[2] - slack &&
+    p.z <= b.max[2] + slack
+  );
+}
+
+export function teleportMatch(prev: Pos, next: Pos, teleports: readonly Teleport[]): Teleport | null {
+  for (const tp of teleports) {
+    if (!nearBox(prev, tp.from, TELEPORT_SLACK)) continue;
+    const d = Math.hypot(next.x - tp.to.pos[0], next.y - tp.to.pos[1], next.z - tp.to.pos[2]);
+    if (d <= TELEPORT_SLACK) return tp;
+  }
+  return null;
+}
+
+export function checkMove(map: Pick<ServerMap, 'bounds' | 'killZ' | 'teleports'>, prev: Pos, next: Pos, dtMs: number): MoveVerdict {
+  if (!finiteCoords(next.x, next.y, next.z)) return 'bad';
+  if (!inBounds(map, next.x, next.y, next.z)) return 'out_of_bounds';
+  const dt = Math.min(Math.max(dtMs, 0), 1000) / 1000;
+  const horiz = Math.hypot(next.x - prev.x, next.z - prev.z);
+  const up = next.y - prev.y;
+  const down = prev.y - next.y;
+  const maxUp = (JUMP_SPEED * dt + 0.5 * GRAVITY * 0.1) * SPEED_TOLERANCE + 0.6;
+  const maxDown = 30 * dt + 1.5;
+  if (horiz <= maxHorizontalStep(dt) && up <= maxUp && down <= maxDown) return 'ok';
+  if (teleportMatch(prev, next, map.teleports)) return 'teleport';
+  return 'too_fast';
+}
+
+export interface FireState {
+  alive: boolean;
+  inMatch: boolean;
+  ammo: number;
+  reloading: boolean;
+  lastFireMs: number;
+  nowMs: number;
+}
+
+export type FireVerdict = 'ok' | 'dead' | 'no_match' | 'empty' | 'reloading' | 'too_soon' | 'bad_origin' | 'bad_dir';
+
+export function validateFire(s: FireState, w: Pick<WeaponStats, 'rpm'>, origin: Pos, eye: Pos, dir: V3): FireVerdict {
+  if (!s.inMatch) return 'no_match';
+  if (!s.alive) return 'dead';
+  if (s.reloading) return 'reloading';
+  if (s.ammo <= 0) return 'empty';
+  if (s.nowMs - s.lastFireMs < fireIntervalMs(w) * FIRE_RATE_TOLERANCE) return 'too_soon';
+  if (!finiteCoords(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z)) return 'bad_origin';
+  if (Math.hypot(origin.x - eye.x, origin.y - eye.y, origin.z - eye.z) > MAX_ORIGIN_OFFSET) return 'bad_origin';
+  if (!normalize(dir)) return 'bad_dir';
+  return 'ok';
+}
+
+export function eyeOf(p: Pos, crouch: boolean): Pos {
+  return { x: p.x, y: p.y + eyeHeight(crouch), z: p.z };
+}
+
+export function rewindTime(nowMs: number, viewDelayMs: number): number {
+  const d = Math.min(Math.max(Number.isFinite(viewDelayMs) ? viewDelayMs : 0, 0), MAX_REWIND_MS);
+  return nowMs - d;
+}
+
+export function effectiveRange(w: Pick<WeaponStats, 'range'>, maxDist: number): number {
+  const md = Number.isFinite(maxDist) && maxDist > 0 ? maxDist + 1 : w.range;
+  return Math.min(w.range, md);
+}
+
+export interface Target {
+  id: string;
+  history: readonly PoseSample[];
+}
+
+export interface VictimHit {
+  id: string;
+  damage: number;
+  zone: number;
+  pellets: number;
+  point: Pos;
+  dist: number;
+}
+
+export function resolveHitscan(
+  w: WeaponStats,
+  origin: Pos,
+  dir: V3,
+  maxDist: number,
+  seq: number,
+  targets: readonly Target[],
+  rewindMs: number,
+  occluders: readonly Box[],
+): VictimHit[] {
+  const range = effectiveRange(w, maxDist);
+  const poses: { id: string; pose: PoseSample }[] = [];
+  for (const tg of targets) {
+    const pose: PoseSample = { t: 0, x: 0, y: 0, z: 0, crouch: false };
+    if (samplePose(tg.history, rewindMs, pose)) poses.push({ id: tg.id, pose });
+  }
+  const out = new Map<string, VictimHit>();
+  const pd: V3 = { x: 0, y: 0, z: 0 };
+  const pellets = Math.max(1, Math.round(w.pellets));
+  for (let i = 0; i < pellets; i++) {
+    if (pellets === 1 && w.spreadDeg <= 0) {
+      pd.x = dir.x;
+      pd.y = dir.y;
+      pd.z = dir.z;
+    } else {
+      spreadDirection(dir, w.spreadDeg, seq, i, pd);
+    }
+    let best: { id: string; t: number; zone: number } | null = null;
+    for (const p of poses) {
+      const h = hitPlayer(origin, pd, range, p.pose.x, p.pose.y, p.pose.z, p.pose.crouch);
+      if (h && (!best || h.t < best.t)) best = { id: p.id, t: h.t, zone: h.zone };
+    }
+    if (!best) continue;
+    if (segmentBlocked(origin, pd, best.t, occluders, OCCLUDER_SHRINK)) continue;
+    const dmg = hitDamage(w, best.t, best.zone);
+    const prev = out.get(best.id);
+    const point = { x: origin.x + pd.x * best.t, y: origin.y + pd.y * best.t, z: origin.z + pd.z * best.t };
+    if (prev) {
+      prev.damage = Math.round((prev.damage + dmg) * 10) / 10;
+      prev.pellets++;
+      if (best.zone === HIT_ZONE_HEAD) prev.zone = HIT_ZONE_HEAD;
+    } else {
+      out.set(best.id, { id: best.id, damage: dmg, zone: best.zone, pellets: 1, point, dist: best.t });
+    }
+  }
+  return [...out.values()];
+}
+
+export function applyDamage(hp: number, damage: number): { hp: number; killed: boolean } {
+  const d = Number.isFinite(damage) && damage > 0 ? damage : 0;
+  const next = Math.max(0, Math.round((hp - d) * 10) / 10);
+  return { hp: next, killed: hp > 0 && next <= 0 };
+}
+
+export function clampHp(hp: number): number {
+  return Math.min(MAX_HP, Math.max(0, hp));
+}
+
+export interface ProjectileState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+export interface LivePose {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  crouch: boolean;
+}
+
+export type ProjectileStep =
+  | { kind: 'fly'; x: number; y: number; z: number }
+  | { kind: 'hit'; victim: string | null; x: number; y: number; z: number; zone: number; dist: number };
+
+export function stepProjectile(
+  p: ProjectileState,
+  dtSec: number,
+  ownerId: string,
+  players: readonly LivePose[],
+  map: Pick<ServerMap, 'bounds' | 'killZ' | 'occluders'>,
+): ProjectileStep {
+  const speed = Math.hypot(p.vx, p.vy, p.vz);
+  const len = speed * dtSec;
+  if (len <= 1e-6) return { kind: 'hit', victim: null, x: p.x, y: p.y, z: p.z, zone: 0, dist: 0 };
+  const d: V3 = { x: p.vx / speed, y: p.vy / speed, z: p.vz / speed };
+  const o: V3 = { x: p.x, y: p.y, z: p.z };
+  let best: { id: string; t: number; zone: number } | null = null;
+  for (const pl of players) {
+    if (pl.id === ownerId) continue;
+    const h = hitPlayer(o, d, len + PROJECTILE_RADIUS, pl.x, pl.y, pl.z, pl.crouch);
+    if (h && (!best || h.t < best.t)) best = { id: pl.id, t: h.t, zone: h.zone };
+  }
+  let wallT = Infinity;
+  for (const b of map.occluders) {
+    if (!segmentBlocked(o, d, len, [b], 0)) continue;
+    let lo = 0;
+    let hi = len;
+    for (let i = 0; i < 18; i++) {
+      const mid = (lo + hi) / 2;
+      if (segmentBlocked(o, d, mid, [b], 0)) hi = mid;
+      else lo = mid;
+    }
+    wallT = Math.min(wallT, hi);
+  }
+  if (best && best.t <= wallT) {
+    return { kind: 'hit', victim: best.id, x: o.x + d.x * best.t, y: o.y + d.y * best.t, z: o.z + d.z * best.t, zone: best.zone, dist: best.t };
+  }
+  if (wallT < Infinity) {
+    const t = Math.max(0, wallT - PROJECTILE_RADIUS);
+    return { kind: 'hit', victim: null, x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t, zone: 0, dist: t };
+  }
+  const nx = o.x + d.x * len;
+  const ny = o.y + d.y * len;
+  const nz = o.z + d.z * len;
+  if (!inBounds(map, nx, ny, nz)) return { kind: 'hit', victim: null, x: nx, y: ny, z: nz, zone: 0, dist: len };
+  return { kind: 'fly', x: nx, y: ny, z: nz };
+}
+
+export function splashTargets(w: Pick<WeaponStats, 'damage' | 'splashRadius'>, at: Pos, players: readonly LivePose[], exclude: string | null): { id: string; damage: number }[] {
+  const out: { id: string; damage: number }[] = [];
+  if (w.splashRadius <= 0) return out;
+  for (const pl of players) {
+    if (pl.id === exclude) continue;
+    const cy = pl.y + (pl.crouch ? 0.6 : 0.9);
+    const dist = Math.hypot(pl.x - at.x, cy - at.y, pl.z - at.z);
+    const dmg = splashDamage(w, dist);
+    if (dmg > 0) out.push({ id: pl.id, damage: dmg });
+  }
+  return out;
+}
+
+export function sanitizePlayerName(v: string, fallback: string): string {
+  let out = '';
+  for (const ch of v) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c < 32 || c === 127) continue;
+    out += ch;
+    if (out.length >= 24) break;
+  }
+  out = out.trim().replace(/\s+/g, ' ');
+  return out.length > 0 ? out : fallback;
+}
+
+const GLB_URL_RE = /^\/api\/forge\/assets\/[A-Za-z0-9_-]{1,80}\.glb$/;
+
+export function validGlbUrl(url: string): boolean {
+  return url === '' || GLB_URL_RE.test(url);
+}
