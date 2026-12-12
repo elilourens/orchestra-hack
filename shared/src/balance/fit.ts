@@ -1,7 +1,7 @@
 import { MAX_HP } from '../constants.ts';
 import type { NumericStat, Range, WeaponStats } from '../weapon.ts';
 import { exactShotDamage, exactTtkAt, shotsToKill, sustainedDps, sustainedDpsAt, ttkAt } from './metrics.ts';
-import { BALANCE_TABLE, HEAD_SHOT_CAP, SIM_RANGES, TTK_FLOOR, archetypeOf, type Archetype } from './table.ts';
+import { BALANCE_TABLE, HEAD_SHOT_CAP, SIM_RANGES, TTK_FLOOR, archetypeOf, type Archetype, type ArchetypeRow } from './table.ts';
 
 export type IssueCode = 'one-shot-body' | 'one-shot-head' | 'too-fast' | 'dps' | 'dps-cap' | 'ttk-floor' | 'head-ttk-floor' | 'too-slow' | 'too-slow-far';
 
@@ -118,21 +118,45 @@ function solve(base: WeaponStats, bounds: BoundsFn, maxShot: number, arch: Arche
   return { w: s1 ? at(1) : at(kDown), feasible: false };
 }
 
-export function repairTowardReference(w: WeaponStats, arch: Archetype, bounds: BoundsFn): WeaponStats {
+type Repair = (out: WeaponStats, set: (key: NumericStat, v: number) => void, ref: ArchetypeRow['reference']) => void;
+
+const REPAIRS: readonly Repair[] = [
+  (o, set, ref) => {
+    if (o.spreadDeg > ref.spreadDeg) set('spreadDeg', ref.spreadDeg);
+  },
+  (o, set, ref) => {
+    const speed = ref.projectileSpeed > 0 ? ref.projectileSpeed : PROJECTILE_REPAIR_SPEED;
+    if (o.fireMode === 'projectile' && o.projectileSpeed < speed) set('projectileSpeed', speed);
+  },
+  (o, set, ref) => {
+    if (o.falloffMin < ref.falloffMin) set('falloffMin', ref.falloffMin);
+    if (o.falloffStart < ref.falloffStart) set('falloffStart', Math.min(ref.falloffStart, o.range));
+  },
+  (o, set, ref) => {
+    if (o.range < ref.range) set('range', ref.range);
+    if (o.falloffStart < ref.falloffStart) set('falloffStart', Math.min(ref.falloffStart, o.range));
+  },
+  (o, set, ref) => {
+    if (o.reloadMs > ref.reloadMs) set('reloadMs', ref.reloadMs);
+  },
+  (o, set, ref) => {
+    if (o.magSize < ref.magSize) set('magSize', ref.magSize);
+  },
+];
+
+export function repairSteps(w: WeaponStats, arch: Archetype, bounds: BoundsFn): WeaponStats[] {
   const ref = BALANCE_TABLE[arch].reference;
   const out: WeaponStats = { ...w };
   const set = (key: NumericStat, v: number) => {
     out[key] = clampNum(v, bounds(key));
   };
-  if (out.spreadDeg > ref.spreadDeg) set('spreadDeg', ref.spreadDeg);
-  if (out.range < ref.range) set('range', ref.range);
-  if (out.falloffMin < ref.falloffMin) set('falloffMin', ref.falloffMin);
-  if (out.falloffStart < ref.falloffStart) set('falloffStart', Math.min(ref.falloffStart, out.range));
-  if (out.magSize < ref.magSize) set('magSize', ref.magSize);
-  if (out.reloadMs > ref.reloadMs) set('reloadMs', ref.reloadMs);
-  const speed = ref.projectileSpeed > 0 ? ref.projectileSpeed : PROJECTILE_REPAIR_SPEED;
-  if (out.fireMode === 'projectile' && out.projectileSpeed < speed) set('projectileSpeed', speed);
-  return out;
+  const steps: WeaponStats[] = [];
+  for (const r of REPAIRS) {
+    const before = JSON.stringify(out);
+    r(out, set, ref);
+    if (JSON.stringify(out) !== before) steps.push({ ...out });
+  }
+  return steps;
 }
 
 export function fitEnvelope(w: WeaponStats, bounds: BoundsFn, maxShot: number): WeaponStats {
@@ -140,6 +164,11 @@ export function fitEnvelope(w: WeaponStats, bounds: BoundsFn, maxShot: number): 
   if (envelopeIssues(w, arch).length === 0) return w;
   const first = solve(w, bounds, maxShot, arch);
   if (first.feasible) return first.w;
-  const repaired = repairTowardReference(w, arch, bounds);
-  return solve(repaired, bounds, maxShot, arch).w;
+  let last = first.w;
+  for (const step of repairSteps(w, arch, bounds)) {
+    const r = solve(step, bounds, maxShot, arch);
+    if (r.feasible) return r.w;
+    last = r.w;
+  }
+  return last;
 }

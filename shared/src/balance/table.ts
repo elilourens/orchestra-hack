@@ -106,7 +106,7 @@ export const BALANCE_TABLE: Record<Archetype, ArchetypeRow> = {
     reference: { fireMode: 'hitscan', auto: false, damage: 11, pellets: 8, headMult: 1.25, rpm: 75, magSize: 6, reloadMs: 2500, range: 30, falloffStart: 7, falloffMin: 0.3, spreadDeg: 5.5, projectileSpeed: 0, splashRadius: 0, moveMult: 1 },
     bounds: {},
     handling: { sprintMult: 1.25, sprintAdd: 0.8, crouchMult: 0.85, airMult: 1.3, recoilPitch: 3.2, recoilYaw: 0.8, recovery: 12 },
-    envelope: { refRange: 5, ttkMin: 0.3, ttkMax: 1.4, far: [], dpsMax: 140, dpsCap: 260, headOneShot: true },
+    envelope: { refRange: 5, ttkMin: 0.3, ttkMax: 1.4, far: [{ range: 10, ttkMax: 3.5 }], dpsMax: 140, dpsCap: 260, headOneShot: true },
   },
   sniper: {
     id: 'sniper',
