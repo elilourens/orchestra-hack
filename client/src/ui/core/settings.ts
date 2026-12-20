@@ -61,6 +61,7 @@ export interface UiSettings {
   sfx: number;
   voice: number;
   motion: MotionPref;
+  reduceEffects: boolean;
   showFps: boolean;
   keys: Record<Action, string>;
 }
@@ -75,6 +76,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   sfx: 0.9,
   voice: 0.8,
   motion: 'system',
+  reduceEffects: false,
   showFps: false,
   keys: { ...DEFAULT_KEYS },
 };
@@ -90,6 +92,7 @@ export const RANGES = {
 
 export const SETTINGS_KEY = 'corgiwars.settings';
 export const KEYS_KEY = 'corgiwars.keybinds';
+export const VFX_KEY = 'corgiwars.vfx';
 
 function num(v: unknown, lo: number, hi: number, d: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
@@ -122,6 +125,7 @@ export function parseSettings(raw: unknown, keysRaw: unknown): UiSettings {
     sfx: num(s.sfx, 0, 1, d.sfx),
     voice: num(s.voice, 0, 1, d.voice),
     motion: pick(s.motion, ['system', 'reduce', 'full'], d.motion),
+    reduceEffects: typeof s.reduceEffects === 'boolean' ? s.reduceEffects : d.reduceEffects,
     showFps: typeof s.showFps === 'boolean' ? s.showFps : d.showFps,
     keys: parseKeys(keysRaw),
   };
@@ -150,7 +154,11 @@ export class SettingsStore {
   private readonly storage: Storage | null;
   constructor(storage: Storage | null = safeStorage()) {
     this.storage = storage;
-    this.value = new Signal(parseSettings(readJson(storage, SETTINGS_KEY), readJson(storage, KEYS_KEY)));
+    const base = readJson(storage, SETTINGS_KEY);
+    const vfx = readJson(storage, VFX_KEY);
+    const reduceEffects = vfx && typeof vfx === 'object' ? (vfx as Record<string, unknown>).reduceEffects : undefined;
+    const merged = typeof reduceEffects === 'boolean' ? { ...(base && typeof base === 'object' ? base : {}), reduceEffects } : base;
+    this.value = new Signal(parseSettings(merged, readJson(storage, KEYS_KEY)));
   }
   get(): UiSettings {
     return this.value.get();
@@ -178,6 +186,9 @@ export class SettingsStore {
       const { keys, ...rest } = s;
       this.storage.setItem(SETTINGS_KEY, JSON.stringify(rest));
       this.storage.setItem(KEYS_KEY, JSON.stringify(keys));
+      const vfx = readJson(this.storage, VFX_KEY);
+      const prev = vfx && typeof vfx === 'object' ? (vfx as Record<string, unknown>) : {};
+      if (prev.reduceEffects !== s.reduceEffects) this.storage.setItem(VFX_KEY, JSON.stringify({ ...prev, reduceEffects: s.reduceEffects }));
     } catch {
       return;
     }

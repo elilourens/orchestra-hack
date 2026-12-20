@@ -107,6 +107,8 @@
     display: none;
   }
 
+  .hud-hit[data-element] { color: color-mix(in srgb, var(--hit-tint, var(--fg)) 70%, var(--stone-50)); }
+  .hud-hit[data-element] .hud-hit-tick { box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); }
   .hud-hit[data-kind='head'] { color: var(--warn); }
   .hud-hit[data-kind='head'] .hud-hit-tick { height: 10px; transform: translate(-50%, -50%) rotate(var(--a)) translateY(-13px); }
   .hud-hit[data-kind='head'] .hud-hit-diamond {

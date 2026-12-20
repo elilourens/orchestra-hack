@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_KEYS, DEFAULT_SETTINGS, KEYS_KEY, keyLabel, parseKeys, parseSettings, SETTINGS_KEY, SettingsStore } from '../src/ui/core/settings.ts';
+import { DEFAULT_KEYS, DEFAULT_SETTINGS, KEYS_KEY, keyLabel, parseKeys, parseSettings, SETTINGS_KEY, SettingsStore, VFX_KEY } from '../src/ui/core/settings.ts';
 
 class MemoryStorage implements Storage {
   private readonly map = new Map<string, string>();
@@ -64,6 +64,17 @@ describe('SettingsStore', () => {
     expect(JSON.parse(storage.getItem(SETTINGS_KEY)!)).toMatchObject({ sensitivity: 2.5, quality: 'low', invertY: true });
     const b = new SettingsStore(storage);
     expect(b.get()).toMatchObject({ sensitivity: 2.5, quality: 'low', invertY: true });
+  });
+
+  it('keeps Reduce effects in the shared VFX key and reads it back', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(VFX_KEY, JSON.stringify({ quality: 'medium' }));
+    const a = new SettingsStore(storage);
+    expect(a.get().reduceEffects).toBe(false);
+    a.patch({ reduceEffects: true });
+    expect(JSON.parse(storage.getItem(VFX_KEY)!)).toEqual({ quality: 'medium', reduceEffects: true });
+    storage.setItem(VFX_KEY, JSON.stringify({ reduceEffects: false }));
+    expect(new SettingsStore(storage).get().reduceEffects).toBe(false);
   });
 
   it('swaps the old key onto the action that clashed', () => {

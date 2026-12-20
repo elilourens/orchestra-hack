@@ -3,7 +3,7 @@ import type { Game } from '../../game/game.ts';
 import type { HitView, Net, ZombieHitView } from '../../net/net.ts';
 import { Bus, Signal } from '../core/signal.ts';
 import { QUALITY, type UiSettings } from '../core/settings.ts';
-import { EMPTY_HUD, type GameEvents, type GameHost, type HudState, type ScoreRow, type StartOptions } from '../game/types.ts';
+import { EMPTY_HUD, type GameEvents, type GameHost, type HudState, type ScoreRow, type StartOptions, type VfxEvents } from '../game/types.ts';
 
 function sameHud(a: HudState, b: HudState): boolean {
   return (
@@ -30,6 +30,7 @@ export class IntegratedGame implements GameHost {
   readonly scoreboard: Signal<ScoreRow[]> = new Signal<ScoreRow[]>([]);
   readonly events: Bus<GameEvents> = new Bus<GameEvents>();
   private readonly game: Game;
+  private reduceEffects: boolean | null = null;
   private readonly net: Net;
   private running = false;
   private raf = 0;
@@ -212,6 +213,14 @@ export class IntegratedGame implements GameHost {
     g.postEnabled = q.postFx;
     g.maxRenderScale = q.renderScale;
     if (g.renderScale > q.renderScale) g.setRenderScale(q.renderScale);
+    if (this.reduceEffects !== s.reduceEffects) {
+      this.reduceEffects = s.reduceEffects;
+      g.setVfxOptions({ reduceEffects: s.reduceEffects }, true);
+    }
+  }
+
+  onVfx<K extends keyof VfxEvents>(type: K, cb: (detail: VfxEvents[K]) => void): () => void {
+    return this.game.onVfx(type, d => cb(d as VfxEvents[K]));
   }
 
   setSlots(primary: bigint | null, secondary: bigint | null): void {

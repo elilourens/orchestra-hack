@@ -57,6 +57,11 @@ export function createSettingsDialog(ctx: UiContext): DialogHandle {
       'div',
       { class: 'ui-settings-grid' },
       region('Quality preset', seg.el, readout, h('p', { class: 'ui-hint' }, 'Lower presets keep the frame rate steady on laptops.')),
+      region(
+        'Effects',
+        switchControl({ label: 'Reduce effects', value: s().reduceEffects, testid: 'settings-reduce-effects', onChange: v => store.patch({ reduceEffects: v }) }),
+        h('p', { class: 'ui-hint' }, 'Fewer particles, decals and floating motes, and no screen shake.'),
+      ),
       region('Overlay', switchControl({ label: 'Show FPS and ping', value: s().showFps, testid: 'settings-show-fps', onChange: v => store.patch({ showFps: v }) })),
     );
   };

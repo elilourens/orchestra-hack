@@ -79,6 +79,31 @@ export interface GameEvents extends Record<string, unknown> {
   pointerLock: { locked: boolean };
 }
 
+export type VfxElement = string;
+
+export interface VfxHit {
+  target: 'zombie' | 'player' | 'world';
+  zone: 'head' | 'body';
+  killed: boolean;
+  local: boolean;
+  color: string;
+  element: VfxElement;
+}
+
+export interface VfxWeapon {
+  name: string;
+  element: VfxElement;
+  color: string;
+  archetype: string;
+}
+
+export interface VfxEvents {
+  hit: VfxHit;
+  kill: VfxHit;
+  weapon: VfxWeapon;
+  explosion: unknown;
+}
+
 export interface StartOptions {
   kind: 'match' | 'range';
   matchId: string | null;
@@ -96,4 +121,5 @@ export interface GameHost {
   setPaused(paused: boolean): void;
   respawn(): void;
   applySettings(s: UiSettings): void;
+  onVfx?<K extends keyof VfxEvents>(type: K, cb: (detail: VfxEvents[K]) => void): () => void;
 }

@@ -226,9 +226,34 @@ export class Hud {
         this.schedule();
       }),
     );
+    const onVfx = this.ctx.game.onVfx?.bind(this.ctx.game);
+    if (onVfx) {
+      this.scope.add(onVfx('weapon', d => this.tint(d.color, d.element)));
+      this.scope.add(
+        onVfx('hit', d => {
+          if (d.local && d.element === 'none' && this.hit.dataset.element) this.untint();
+        }),
+      );
+    }
     this.tickTimer = setInterval(() => {
       if (this.state.respawnAt !== null) this.schedule();
     }, 250);
+  }
+
+  private untint(): void {
+    this.hit.style.removeProperty('--hit-tint');
+    delete this.hit.dataset.element;
+  }
+
+  private tint(color: string, element: string): void {
+    if (element === 'none') {
+      this.untint();
+      return;
+    }
+    if (!/^#[0-9a-f]{3,8}$/i.test(color)) return;
+    if (this.hit.dataset.element === element && this.hit.style.getPropertyValue('--hit-tint') === color) return;
+    this.hit.style.setProperty('--hit-tint', color);
+    this.hit.dataset.element = element;
   }
 
   detach(): void {
